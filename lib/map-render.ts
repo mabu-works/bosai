@@ -12,7 +12,7 @@
    Geometry lives in lib/map-geo.ts, data resolution in lib/map-data.ts. */
 
 import type { EewValue, MergedQuake, TsunamiValue } from "./a2s";
-import { depthLabel, GRADE_LABELS, GRADE_RANK, parseJstTime, TSUNAMI_LABELS } from "./core";
+import { depthLabel, GRADE_RANK, parseJstTime, strongestTsunamiArea, TSUNAMI_LABELS, tsunamiDisplayGrade, tsunamiGradeLabel } from "./core";
 import { eewCoreName, type EewFill, type MultiPolygon, type PlotPoint, type TsunamiCoastArea, type TsunamiZoneArea } from "./map-data";
 import type { Place } from "./places";
 import {
@@ -1158,14 +1158,18 @@ function drawTsunamiPanel(ctx: CanvasRenderingContext2D, tsunami: TsunamiValue) 
     ? `${dt.getMonth() + 1}月${dt.getDate()}日 ${String(dt.getHours()).padStart(2, "0")}時${String(dt.getMinutes()).padStart(2, "0")}分`
     : "―";
   y = drawPanelItem(ctx, y, "発表時刻", timeText, { size: 22 });
-  const grade = tsunami.grade ?? "";
-  y = drawPanelItem(ctx, y, "発表種別", GRADE_LABELS[grade] ?? grade ?? "―", {
+  // 📌 The hero shows the DISPLAY grade: an event-level "Unknown"
+  // (the hub's shape for forecast-only announcements) is derived
+  // from the areas, never rendered raw (判断記録 #11).
+  const displayGrade = tsunamiDisplayGrade(tsunami.grade, tsunami.areas ?? []);
+  y = drawPanelItem(ctx, y, "発表種別", tsunamiGradeLabel(tsunami.grade, tsunami.areas ?? []) ?? "津波情報", {
     size: 30,
-    color: TSUNAMI_GRADE_COLORS[grade] ?? "#ffffff",
+    color: (displayGrade && TSUNAMI_GRADE_COLORS[displayGrade]) ?? "#ffffff",
   });
-  const top = [...(tsunami.areas ?? [])]
-    .filter((a) => !a.cancelled)
-    .sort((a, b) => (GRADE_RANK[b.grade] ?? 0) - (GRADE_RANK[a.grade] ?? 0))[0];
+  // 📌 A "strongest area" is named only when one area uniquely
+  // holds the maximum (grade rank, then height); on a tie the note
+  // is omitted rather than singling out an arbitrary area.
+  const top = strongestTsunamiArea(tsunami.areas ?? []);
   y = drawPanelItem(ctx, y, "対象区域", `${tsunami.areas?.filter((a) => !a.cancelled).length ?? 0}区域`, {
     size: 24,
     note: top ? `最も強い区域: ${top.name}` : undefined,
