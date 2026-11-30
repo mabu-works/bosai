@@ -107,6 +107,64 @@ export function mapScaleRadius(scale: number): number {
 }
 
 // ------------------------------------------
+// 📰 Report-panel composition and value fitting (pure)
+// ------------------------------------------
+// 📌 Whether the quake report panel's hero is the magnitude instead
+// of the maximum intensity. Foreign telegrams arrive with maxScale
+// -1 (no intensity observations), so a 「最大震度 不明」 hero is
+// meaningless; the bot's rule (aegis-bot v1.3.0) makes the magnitude
+// the hero and shows region + coordinates instead. Domestic events
+// and events WITH observations never take this path.
+export function useMagnitudeHero(
+  record: { foreign?: boolean; maxScale?: number; magnitude?: number | null } | null | undefined
+): boolean {
+  return (
+    !!record &&
+    record.foreign === true &&
+    (record.maxScale ?? 0) < 0 &&
+    record.magnitude !== null &&
+    record.magnitude !== undefined
+  );
+}
+
+// 📐 Smallest font size a panel value may shrink to before the
+// renderer falls back to ellipsis (the panel's own label size).
+export const PANEL_VALUE_MIN_FONT_SIZE = 13;
+
+// 📐 Shrink-to-fit for panel values (the bot's fitValueFontSize
+// rule): step down from the base size 1px at a time until the text
+// fits maxWidth, never below minSize. `measure` reports the rendered
+// width of a text at a given font size, which keeps this testable
+// without a canvas.
+export function fitFontSizeToWidth(
+  measure: (text: string, size: number) => number,
+  text: string,
+  baseSize: number,
+  maxWidth: number,
+  minSize: number = PANEL_VALUE_MIN_FONT_SIZE
+): number {
+  for (let size = baseSize; size > minSize; size--) {
+    if (measure(text, size) <= maxWidth) return size;
+  }
+  return minSize;
+}
+
+// 📐 Ellipsis fallback for a value that does not fit even at the
+// minimum size: shorten from the tail until text + "…" fits, so the
+// omission is visible instead of a silent cut.
+export function ellipsizeToWidth(
+  measure: (text: string, size: number) => number,
+  text: string,
+  size: number,
+  maxWidth: number
+): string {
+  if (measure(text, size) <= maxWidth) return text;
+  let t = text;
+  while (t.length > 1 && measure(`${t}…`, size) > maxWidth) t = t.slice(0, -1);
+  return t === text ? text : `${t}…`;
+}
+
+// ------------------------------------------
 // 🔀 Web Mercator conversion
 // ------------------------------------------
 export function lonToWorldX(lon: number, zoom: number): number {

@@ -6,6 +6,8 @@ import {
   chooseInsetRect,
   chooseLabelRect,
   computeMapView,
+  ellipsizeToWidth,
+  fitFontSizeToWidth,
   isValidCoord,
   latToWorldY,
   lonToWorldX,
@@ -19,6 +21,7 @@ import {
   tileJobsForView,
   tileSourceForView,
   tileUrlFor,
+  useMagnitudeHero,
   worldXToLon,
   worldYToLat,
 } from "@/lib/map-geo";
@@ -205,5 +208,64 @@ describe("quakeMapRenderable", () => {
   });
   it("produces no map when there are neither points nor a hypocentre", () => {
     expect(quakeMapRenderable([], null)).toBe(false);
+  });
+});
+
+describe("useMagnitudeHero", () => {
+  it("takes the magnitude hero for an observation-less foreign quake (real Aleutian shape)", () => {
+    expect(useMagnitudeHero({ foreign: true, maxScale: -1, magnitude: 7.5 })).toBe(true);
+  });
+  it("keeps the intensity hero for foreign quakes WITH observations", () => {
+    expect(useMagnitudeHero({ foreign: true, maxScale: 20, magnitude: 3.9 })).toBe(false);
+  });
+  it("keeps the intensity hero for domestic events, even without a scale", () => {
+    expect(useMagnitudeHero({ foreign: false, maxScale: -1, magnitude: 5.0 })).toBe(false);
+  });
+  it("falls back to the intensity hero when the magnitude is unknown", () => {
+    expect(useMagnitudeHero({ foreign: true, maxScale: -1, magnitude: null })).toBe(false);
+    expect(useMagnitudeHero({ foreign: true, maxScale: -1, magnitude: undefined })).toBe(false);
+  });
+  it("is false for a missing record", () => {
+    expect(useMagnitudeHero(null)).toBe(false);
+    expect(useMagnitudeHero(undefined)).toBe(false);
+  });
+});
+
+describe("fitFontSizeToWidth / ellipsizeToWidth", () => {
+  // 📐 Fake measure: full-width glyphs are ~1em wide (close to bold
+  // Noto Sans JP for Japanese text), half-width glyphs ~0.5em.
+  const measure = (text: string, size: number) =>
+    [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0xff ? size : size / 2), 0);
+  const PANEL_W = 284; // REPORT_PANEL_W - 36, the panel value width.
+
+  it("keeps the base size when the value already fits", () => {
+    expect(fitFontSizeToWidth(measure, "M7.5", 44, PANEL_W)).toBe(44);
+  });
+
+  it("shrinks instead of truncating: the Aleutian hypocentre fits whole at a smaller size", () => {
+    const name = "アリューシャン列島ラット諸島"; // 14 full-width glyphs.
+    const size = fitFontSizeToWidth(measure, name, 24, PANEL_W);
+    expect(size).toBe(20); // 14 × 20 = 280 ≤ 284; at 24 it was 336.
+    expect(measure(name, size)).toBeLessThanOrEqual(PANEL_W);
+    // And the ellipsis fallback is not needed at the fitted size.
+    expect(ellipsizeToWidth(measure, name, size, PANEL_W)).toBe(name);
+  });
+
+  it("never shrinks below the minimum size", () => {
+    const long = "あ".repeat(40);
+    expect(fitFontSizeToWidth(measure, long, 24, PANEL_W)).toBe(13);
+    expect(fitFontSizeToWidth(measure, long, 24, PANEL_W, 16)).toBe(16);
+  });
+
+  it("ellipsises only when even the minimum size does not fit, and the result fits", () => {
+    const long = "あ".repeat(40);
+    const out = ellipsizeToWidth(measure, long, 13, PANEL_W);
+    expect(out.endsWith("…")).toBe(true);
+    expect(measure(out, 13)).toBeLessThanOrEqual(PANEL_W);
+    expect(out.length).toBeLessThan(long.length);
+  });
+
+  it("leaves a fitting value untouched", () => {
+    expect(ellipsizeToWidth(measure, "熊本県熊本地方", 24, PANEL_W)).toBe("熊本県熊本地方");
   });
 });
