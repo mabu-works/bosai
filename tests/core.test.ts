@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  TSUNAMI_LABELS,
+  coordLabel,
   depthLabel,
   fmtTime,
   formatRound,
@@ -63,11 +65,34 @@ describe("scaleLabel / scaleStyle", () => {
 
 describe("depthLabel", () => {
   it("handles the sentinels", () => {
-    expect(depthLabel(null)).toBe("深さ不明");
-    expect(depthLabel(undefined)).toBe("深さ不明");
-    expect(depthLabel(-1)).toBe("深さ不明");
+    // 📌 The label is the value only: callers supply the 「深さ」 prefix,
+    // so the unknown case must not repeat it (「深さ深さ不明」 regression).
+    expect(depthLabel(null)).toBe("不明");
+    expect(depthLabel(undefined)).toBe("不明");
+    expect(depthLabel(-1)).toBe("不明");
     expect(depthLabel(0)).toBe("ごく浅い");
     expect(depthLabel(10)).toBe("約10km");
+  });
+});
+
+describe("coordLabel", () => {
+  it("formats northern/eastern coordinates", () => {
+    expect(coordLabel(51.6, 177)).toBe("北緯51.6度 東経177度");
+    expect(coordLabel(35.6895, 139.6917)).toBe("北緯35.69度 東経139.69度");
+  });
+  it("formats southern/western coordinates", () => {
+    expect(coordLabel(-33.86, -70.67)).toBe("南緯33.86度 西経70.67度");
+  });
+  it("is empty when a coordinate is missing or invalid", () => {
+    expect(coordLabel(null, 139.7)).toBe("");
+    expect(coordLabel(35.7, undefined)).toBe("");
+    expect(coordLabel(NaN, 139.7)).toBe("");
+  });
+});
+
+describe("TSUNAMI_LABELS", () => {
+  it("covers the Checking kind carried by foreign telegrams", () => {
+    expect(TSUNAMI_LABELS["Checking"]).toBe("津波の有無は調査中");
   });
 });
 

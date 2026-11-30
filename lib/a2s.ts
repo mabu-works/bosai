@@ -69,6 +69,7 @@ export interface MergedQuake {
   ids: string[];
   a2sKey: string | null;
   time: string;
+  issueTime: string;
   types: string[];
   hasDetail: boolean;
   hypocenter: string;
@@ -348,6 +349,9 @@ export function mergeQuakeGroup(records: QuakeRecord[]): MergedQuake {
     ids: records.map((r) => r.id).filter(Boolean),
     a2sKey: pick((r) => r.a2sKey),
     time: primary.time,
+    // 🕐 Announcement time of the primary report (announcedTime upstream),
+    // shown on the detail page alongside the origin time.
+    issueTime: pick((r) => (r.issueTime ? r.issueTime : null)) ?? primary.time,
     types: [...new Set(records.map((r) => r.issueType).filter(Boolean))],
     hasDetail: records.some((r) => r.issueType === "DetailScale"),
     hypocenter: pick((r) => r.hypocenter) ?? "不明",
