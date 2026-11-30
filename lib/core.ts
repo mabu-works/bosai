@@ -20,6 +20,9 @@ export const EEW_BANNER_WINDOW_MS = 10 * 60_000;
 // 🚨 A tsunami cancellation banner is shown for 6 hours after issue: long
 // enough to be seen the same day, short enough to avoid stale confusion.
 export const TSUNAMI_CANCEL_BANNER_WINDOW_MS = 6 * 60 * 60_000;
+// 🏃 A lifted evacuation order stays visible as a lift notice for the
+// same 6 hours (the active set itself drops it immediately).
+export const EVACUATION_LIFTED_WINDOW_MS = 6 * 60 * 60_000;
 // 🌋 Quakes at the same time whose hypocentres are within 30 km are
 // treated as the same event even when the reported names differ.
 export const HYPOCENTER_NEAR_KM = 30;

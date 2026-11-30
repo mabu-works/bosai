@@ -1,0 +1,368 @@
+/* bosai — per-kind display canon for the advisory kinds.
+   Colours and labels follow the Aegis Discord bot's embed canon
+   (aegis-bot src/embeds/*.ts), adopted in the family unification
+   stage 3 so the web surface reads the same severity language as
+   the bot: flood severity ladders, evacuation alert-level colours
+   (the official L3 red / L4 purple / L5 black), river state colours,
+   heat levels, and the fixed colours of the telegram-style kinds.
+   The bot uses Discord embed colours (numbers); here they are CSS
+   hex strings of the same values.
+   This module also defines the generic advisory item shape the
+   dashboard renders for every non-quake kind: a coloured chip, a
+   title, a meta line (times / offices) and body lines. */
+
+import type {
+  DamValue,
+  EvacuationValue,
+  FloodValue,
+  HeatValue,
+  LinearRainValue,
+  RecordRainValue,
+  RiverValue,
+  SedimentValue,
+  TornadoValue,
+  VolcanoValue,
+} from "./a2s";
+import { fmtTime, parseJstTime } from "./core";
+
+// 🕐 Issue-time meta fragment. Hub report times arrive either as
+// JST text ("2026/11/30 13:00:00") or ISO 8601 with an offset; both
+// render as "発表日時: M/D HH:mm" (the raw string when unparsable).
+export function issuedMeta(reportDatetime: string): string {
+  if (!reportDatetime) return "";
+  const d = parseJstTime(reportDatetime) ?? new Date(reportDatetime);
+  if (Number.isNaN(d.getTime())) return `発表日時: ${reportDatetime}`;
+  return `発表日時: ${fmtTime(d)}`;
+}
+
+// ==========================================
+// 🏷️ Kind names
+// ==========================================
+export const KIND_LABELS: Record<string, string> = {
+  quake: "地震情報",
+  eew: "緊急地震速報",
+  tsunami: "津波情報",
+  warning: "気象警報・注意報",
+  typhoon: "台風情報",
+  flood: "指定河川洪水予報",
+  sediment: "土砂災害警戒情報",
+  tornado: "竜巻注意情報",
+  "record-rain": "記録的短時間大雨情報",
+  "linear-rain": "顕著な大雨に関する情報",
+  volcano: "火山情報",
+  river: "河川情報",
+  dam: "ダム情報",
+  heat: "熱中症警戒アラート",
+  evacuation: "避難情報",
+};
+
+// ==========================================
+// 🏃 Evacuation (bot: src/embeds/evacuation.ts)
+// ==========================================
+// ⚠️ Alert-level names (3=高齢者等避難 / 4=避難指示 / 5=緊急安全確保).
+export function evacuationLevelLabel(level: number): string {
+  switch (level) {
+    case 3:
+      return "レベル3 高齢者等避難";
+    case 4:
+      return "レベル4 避難指示";
+    case 5:
+      return "レベル5 緊急安全確保";
+    default:
+      return `レベル${level}`;
+  }
+}
+
+// 🎨 Official alert-level colours (3 red / 4 purple / 5 near-black);
+// an order whose level cannot be read takes the warning orange, a
+// lift takes the "finished" grey — all identical to the bot.
+export function evacuationColor(v: Pick<EvacuationValue, "status" | "maxLevel">): string {
+  if (v.status === "lifted") return "#78909c";
+  switch (v.maxLevel) {
+    case 5:
+      return "#212121";
+    case 4:
+      return "#8e24aa";
+    case 3:
+      return "#d32f2f";
+    default:
+      return "#ef6c00";
+  }
+}
+
+// 🏃 Section title for one municipality (bot: 「避難情報 <都道府県><市区町村>」,
+// lifts read 「避難情報 解除 …」).
+export function evacuationTitle(v: EvacuationValue): string {
+  const place = `${v.prefName}${v.cityName}`;
+  return v.status === "lifted" ? `避難情報 解除 ${place}` : `避難情報 ${place}`;
+}
+
+// 🔗 Source label by origin (bot rule): official portal data names
+// the prefecture's portal; the non-official fallback names the
+// medium itself, so it is never mistaken for an official release.
+export function evacuationSourceLabel(v: Pick<EvacuationValue, "official" | "prefName">): string {
+  return v.official ? `${v.prefName}防災ポータル` : "Yahoo!天気・災害";
+}
+
+// 📋 District lines, capped like the bot (10 + ほかN地区）.
+export const EVACUATION_DISTRICT_LIMIT = 10;
+export function evacuationDistrictLines(v: EvacuationValue, limit = EVACUATION_DISTRICT_LIMIT): string[] {
+  return v.districts.slice(0, limit).map((d) => (d.category ? `${d.name}（${d.category}）` : d.name));
+}
+
+// ==========================================
+// 🌊 Flood (bot: src/embeds/flood.ts)
+// ==========================================
+export function floodColor(v: Pick<FloodValue, "severity" | "cancelled">): string {
+  if (v.cancelled || v.severity <= 0) return "#43a047";
+  if (v.severity >= 5) return "#8e24aa";
+  if (v.severity === 4) return "#d32f2f";
+  if (v.severity === 3) return "#ef6c00";
+  return "#f9a825";
+}
+
+// 📍 Station status lines (bot: top 8, name / 水位 / condition).
+export function floodStationLines(v: FloodValue, limit = 8): string[] {
+  return v.stations.slice(0, limit).map((s) => {
+    const parts = [s.name];
+    if (s.waterLevel) parts.push(`水位 ${s.waterLevel}m`);
+    if (s.condition) parts.push(s.condition);
+    return parts.join(" / ");
+  });
+}
+
+// ==========================================
+// 🏔️ Sediment (bot: src/embeds/sediment.ts)
+// ==========================================
+export const SEDIMENT_COLOR = "#d32f2f";
+
+// ==========================================
+// 🌪️🌧️ Telegram-style kinds (fixed bot colours)
+// ==========================================
+export const TORNADO_COLOR = "#e64a19";
+export const RECORD_RAIN_COLOR = "#5e35b1";
+export const LINEAR_RAIN_COLOR = "#5e35b1";
+
+// 🌧️ Rainfall provenance wording (bot: rainfallTypeLabel). The
+// distinction is in the telegram's own phrasing: 「付近で約」 is
+// analysed rainfall, a bare figure is an observation.
+export function rainfallTypeLabel(type: RecordRainValue["rainfallType"]): string {
+  if (type === "observed") return "観測";
+  if (type === "analysis") return "解析雨量";
+  return "";
+}
+
+// ==========================================
+// 🌋 Volcano (bot: src/embeds/volcano.ts)
+// ==========================================
+export function volcanoColor(v: Pick<VolcanoValue, "category" | "level">): string {
+  if (v.category === "噴火速報") return "#d32f2f";
+  if (v.level !== null && v.level >= 4) return "#d32f2f";
+  if (v.level !== null && v.level >= 3) return "#ef6c00";
+  if (v.category === "噴火警報・予報") return "#ef6c00";
+  return "#607d8b";
+}
+
+export function volcanoLevelLabel(v: Pick<VolcanoValue, "level" | "levelName">): string {
+  if (v.level === null) return "";
+  return v.levelName ? `レベル${v.level}（${v.levelName}）` : `レベル${v.level}`;
+}
+
+// ==========================================
+// 🏞️ River / dam (bot: src/embeds/river.ts / dam.ts)
+// ==========================================
+export function riverColor(stateSeverity: number): string {
+  if (stateSeverity >= 5) return "#8e24aa";
+  if (stateSeverity === 4) return "#d32f2f";
+  if (stateSeverity === 3) return "#e64a19";
+  if (stateSeverity === 2) return "#ef6c00";
+  if (stateSeverity === 1) return "#f9a825";
+  if (stateSeverity < 0) return "#757575";
+  return "#42a5f5";
+}
+
+// 🌊 The configured threshold levels on one line (bot:
+// riverThresholdLine; only the levels that are set appear).
+export function riverThresholdLine(v: RiverValue): string {
+  const t = v.thresholds;
+  const parts: string[] = [];
+  if (t.standby !== null) parts.push(`水防団待機 ${t.standby}m`);
+  if (t.caution !== null) parts.push(`氾濫注意 ${t.caution}m`);
+  if (t.refuge !== null) parts.push(`避難判断 ${t.refuge}m`);
+  if (t.danger !== null) parts.push(`氾濫危険 ${t.danger}m`);
+  if (t.flood !== null) parts.push(`氾濫発生 ${t.flood}m`);
+  return parts.join(" / ");
+}
+
+export function damColor(v: Pick<DamValue, "discharging">): string {
+  return v.discharging ? "#ef6c00" : "#42a5f5";
+}
+
+// ==========================================
+// 🌡️ Heat (bot: src/embeds/heat.ts)
+// ==========================================
+export function heatColor(level: number): string {
+  if (level >= 3) return "#8e24aa";
+  if (level === 2) return "#d32f2f";
+  if (level === 1) return "#ef6c00";
+  return "#757575";
+}
+
+// 🕐 Target days (today / tomorrow) that carry the alert.
+export function heatTargetLine(v: HeatValue): string {
+  const parts: string[] = [];
+  if (v.target1.flag >= 1) parts.push(`当日（${v.target1.date}）`);
+  if (v.target2.flag >= 1) parts.push(`翌日（${v.target2.date}）`);
+  return parts.join(" / ");
+}
+
+// ==========================================
+// 📋 Generic advisory items
+// ==========================================
+// 📋 The uniform shape the dashboard renders for the advisory
+// kinds: colour chip + title + meta + body lines. Converters in
+// lib/a2s.ts produce the values; the mappers here own the wording.
+export interface AdvisoryItem {
+  key: string;
+  color: string;
+  title: string;
+  meta: string;
+  lines: string[];
+}
+
+// 🕐 Join the non-empty parts of a meta line.
+function metaLine(parts: readonly (string | null | undefined)[]): string {
+  return parts.filter((p): p is string => typeof p === "string" && p !== "").join(" ／ ");
+}
+
+// 📝 Headline + body text as body lines (the bot joins them the
+// same way; the headline alone when there is no body).
+function textLines(headline: string, text: string): string[] {
+  const lines: string[] = [];
+  if (headline) lines.push(headline);
+  if (text && text !== headline) lines.push(text);
+  return lines;
+}
+
+export function floodAdvisoryItem(v: FloodValue): AdvisoryItem {
+  const title = v.title || `${v.river} ${v.category}`;
+  const lines = textLines(v.headline, v.text);
+  const stations = floodStationLines(v);
+  if (stations.length > 0) {
+    const rest = v.stations.length - stations.length;
+    lines.push(`対象観測所の現況: ${stations.join("、")}${rest > 0 ? ` ほか${rest}観測所` : ""}`);
+  }
+  return {
+    key: v.key,
+    color: floodColor(v),
+    title: v.cancelled ? `${title}（解除）` : title,
+    meta: metaLine([`対象河川: ${v.rivers.join("、")}`, v.area ? `予報区域: ${v.area}` : null, v.category ? `種別: ${v.category}` : null, v.office ? `発表官署: ${v.office}` : null, issuedMeta(v.reportDatetime)]),
+    lines,
+  };
+}
+
+export function tornadoAdvisoryItem(v: TornadoValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: TORNADO_COLOR,
+    title: v.witnessed ? "竜巻注意情報（目撃情報あり）" : "竜巻注意情報",
+    meta: metaLine([issuedMeta(v.reportDatetime), v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null, v.office ? `発表官署: ${v.office}` : null, v.validUntil ? `有効期限: ${v.validUntil}` : null]),
+    lines: textLines(v.headline, v.text),
+  };
+}
+
+export function recordRainAdvisoryItem(v: RecordRainValue): AdvisoryItem {
+  const type = rainfallTypeLabel(v.rainfallType);
+  const rain = v.rainfallLabel ? `雨量（1時間）: ${type ? `${v.rainfallLabel}（${type}）` : v.rainfallLabel}` : null;
+  return {
+    key: v.key,
+    color: RECORD_RAIN_COLOR,
+    title: "記録的短時間大雨情報",
+    meta: metaLine([issuedMeta(v.reportDatetime), v.station ? `地点: ${v.station}` : null, rain, v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null]),
+    lines: textLines(v.headline, v.text),
+  };
+}
+
+export function linearRainAdvisoryItem(v: LinearRainValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: LINEAR_RAIN_COLOR,
+    title: v.title || "顕著な大雨に関する情報",
+    meta: metaLine([issuedMeta(v.reportDatetime), v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null, v.office ? `発表官署: ${v.office}` : null]),
+    lines: textLines(v.headline, v.text),
+  };
+}
+
+export function volcanoAdvisoryItem(v: VolcanoValue): AdvisoryItem {
+  const level = volcanoLevelLabel(v);
+  return {
+    key: v.key,
+    color: volcanoColor(v),
+    title: `${v.volcanoName} ${v.category}`,
+    meta: metaLine([issuedMeta(v.reportDatetime), level ? `噴火警戒レベル: ${level}` : null, v.areas.length > 0 ? `対象市町村: ${v.areas.join("、")}` : null]),
+    lines: textLines(v.headline, v.text),
+  };
+}
+
+export function heatAdvisoryItem(v: HeatValue): AdvisoryItem {
+  const targets = heatTargetLine(v);
+  const wbgt = v.maxWbgt !== null ? `日最高WBGT: ${v.maxWbgtStation ? `${v.maxWbgt}（${v.maxWbgtStation}）` : `${v.maxWbgt}`}` : null;
+  return {
+    key: v.key,
+    color: heatColor(v.level),
+    title: `${v.levelName} ${v.areaName}`,
+    meta: metaLine([`都道府県: ${v.prefName}`, issuedMeta(v.reportDatetime), targets ? `対象日: ${targets}` : null, wbgt]),
+    lines: [],
+  };
+}
+
+export function riverAdvisoryItem(v: RiverValue): AdvisoryItem {
+  const lines: string[] = [];
+  if (v.metric === "level") {
+    const thresholds = riverThresholdLine(v);
+    if (thresholds) lines.push(`基準水位: ${thresholds}`);
+  }
+  const current =
+    v.metric === "level"
+      ? v.value !== null
+        ? `現在水位: ${v.value}m`
+        : "現在水位: 欠測"
+      : [v.value !== null ? `時間雨量: ${v.value}mm` : null, v.rain10m !== null ? `10分雨量: ${v.rain10m}mm` : null]
+          .filter(Boolean)
+          .join(" ／ ") || "雨量: 欠測";
+  return {
+    key: v.key,
+    color: riverColor(v.stateSeverity),
+    title: `${v.riverName} ${v.stationName}（${v.levelState}）`,
+    meta: metaLine([v.systemName ? `水系: ${v.systemName}` : null, current, `観測時刻: ${v.observedAt}`]),
+    lines: [...lines, "値は速報値（未精査）です。"],
+  };
+}
+
+export function damAdvisoryItem(v: DamValue): AdvisoryItem {
+  const num = (n: number | null, unit: string) => (n !== null ? `${n}${unit}` : "欠測");
+  return {
+    key: v.key,
+    color: damColor(v),
+    title: `${v.name}（${v.riverName}） ${v.discharging ? "放流中" : "放流停止"}`,
+    meta: metaLine([
+      v.systemName ? `水系: ${v.systemName}` : null,
+      `貯水率: ${num(v.storageRate, "%")}`,
+      `貯水位: ${num(v.storageLevel, "m")}`,
+      `全流入量: ${num(v.inflow, "m³/s")}`,
+      `全放流量: ${num(v.outflow, "m³/s")}`,
+      `観測時刻: ${v.observedAt}`,
+    ]),
+    lines: ["値は速報値（未精査）です。"],
+  };
+}
+
+export function sedimentAdvisoryItem(v: SedimentValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: SEDIMENT_COLOR,
+    title: `土砂災害警戒情報 ${v.prefName} ${v.cityName}`,
+    meta: issuedMeta(v.reportDatetime),
+    lines: v.headline ? [v.headline] : [],
+  };
+}
