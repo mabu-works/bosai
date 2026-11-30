@@ -140,6 +140,49 @@ describe("mergeQuakeRecords", () => {
     )!;
     expect(mergeQuakeRecords([a, b])).toHaveLength(2);
   });
+  it("carries the announcement time (announcedTime) into the merged record", () => {
+    const rec = a2sQuakeToRecord(quakeEvent())!;
+    const merged = mergeQuakeRecords([rec]);
+    expect(merged[0].issueTime).toBe("2026/11/28 07:06:00");
+  });
+  it("keeps a foreign quake's shape: no points, Checking tsunami with its comment", () => {
+    // 📌 The 2026-11-30 Aleutian Islands event as delivered by A2S:
+    // maxScale -1 (no domestic observations), depth unknown, and the
+    // tsunami state is the "Checking" kind plus a PTWC comment — the
+    // detail page needs all of these to survive conversion and merging.
+    const rec = a2sQuakeToRecord(
+      quakeEvent({
+        key: "551:2026/11/30 12:08:00|@51.6,177.0",
+        telegramId: "6b0ceea671973906912546c4",
+        time: "2026/11/30 12:08:00",
+        announcedTime: "2026/11/30 12:33:57",
+        issueType: "Foreign",
+        hypocenter: "アリューシャン列島ラット諸島",
+        magnitude: 7.5,
+        depthKm: null,
+        maxScale: -1,
+        tsunamiKind: "Checking",
+        tsunamiText: "ＰＴＷＣでは３０日１２時１５分に津波情報を発表しています。",
+        foreign: true,
+        lat: 51.6,
+        lon: 177.0,
+        points: [],
+        prefScales: [],
+      })
+    )!;
+    expect(rec.foreign).toBe(true);
+    expect(rec.depthKm).toBeNull();
+    const merged = mergeQuakeRecords([rec]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].foreign).toBe(true);
+    expect(merged[0].maxScale).toBe(-1);
+    expect(merged[0].points).toEqual([]);
+    expect(merged[0].lat).toBe(51.6);
+    expect(merged[0].lon).toBe(177.0);
+    expect(merged[0].issueTime).toBe("2026/11/30 12:33:57");
+    expect(merged[0].tsunamiKind).toBe("Checking");
+    expect(merged[0].tsunamiText).toBe("ＰＴＷＣでは３０日１２時１５分に津波情報を発表しています。");
+  });
 });
 
 const eewEvent = (over: Record<string, unknown> = {}) => ({

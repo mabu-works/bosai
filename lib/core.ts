@@ -57,6 +57,7 @@ export const TSUNAMI_LABELS: Record<string, string> = {
   Forecast: "若干の海面変動の可能性あり",
   Advisory: "津波注意報レベル",
   Warning: "津波警報レベル",
+  Checking: "津波の有無は調査中",
   Unknown: "津波の有無は確認中",
 };
 export const GRADE_LABELS: Record<string, string> = { MajorWarning: "大津波警報", Warning: "津波警報", Watch: "津波注意報" };
@@ -127,13 +128,25 @@ export function scaleStyle(scale: number): { min?: number; color: string; cls: s
   for (const s of SCALE_COLORS) if (scale >= s.min) return s;
   return { color: "#3a465c", cls: "scale-unknown" };
 }
-// ⬇️ Depth wording. -1 is the "unknown" sentinel; JMA reports very shallow
-// quakes with depth 0, which reads as 「ごく浅い」.
+// ⬇️ Depth wording (the value only — callers supply the 「深さ」 label or
+// prefix, so the unknown case is just 「不明」, like scaleLabel). -1 is the
+// "unknown" sentinel; JMA reports very shallow quakes with depth 0, which
+// reads as 「ごく浅い」.
 export function depthLabel(depthKm: number | null | undefined): string {
-  if (depthKm === null || depthKm === undefined) return "深さ不明";
-  if (depthKm < 0) return "深さ不明";
+  if (depthKm === null || depthKm === undefined) return "不明";
+  if (depthKm < 0) return "不明";
   if (depthKm === 0) return "ごく浅い";
   return `約${depthKm}km`;
+}
+// 📍 Hypocentre coordinates as 「北緯51.6度 東経177度」 ("" when either
+// coordinate is missing or invalid). Foreign telegrams carry coordinates
+// but no domestic observation points, so the detail page shows the
+// position in this form.
+export function coordLabel(lat: number | null | undefined, lon: number | null | undefined): string {
+  if (lat === null || lat === undefined || lon === null || lon === undefined) return "";
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return "";
+  const fmt = (v: number) => String(Math.round(Math.abs(v) * 100) / 100);
+  return `${lat >= 0 ? "北緯" : "南緯"}${fmt(lat)}度 ${lon >= 0 ? "東経" : "西経"}${fmt(lon)}度`;
 }
 // 📍 Great-circle distance in km (used by the hypocentre proximity merge).
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {

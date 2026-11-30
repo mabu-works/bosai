@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
-import { TSUNAMI_LABELS, depthLabel, parseJstTime, fmtTime, scaleLabel } from "@/lib/core";
+import { TSUNAMI_LABELS, coordLabel, depthLabel, parseJstTime, fmtTime, scaleLabel } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
 import CanvasSlot from "./CanvasSlot";
@@ -67,10 +67,17 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
         {fmtDateTime(record.time)}ごろ {record.hypocenter}の地震
       </h1>
       <p className="quake-summary">
-        <ScaleBadge scale={record.maxScale} size="lg" /> 最大震度 {scaleLabel(record.maxScale)} ／{" "}
+        <ScaleBadge scale={record.maxScale} size="lg" />{" "}
+        {record.maxScale >= 0 ? `最大震度 ${scaleLabel(record.maxScale)}` : "震度観測なし"} ／{" "}
         {record.magnitude !== null ? `M${record.magnitude}` : "M―"} ／ 深さ{depthLabel(record.depthKm)}
       </p>
-      <p className="muted">{TSUNAMI_LABELS[record.tsunamiKind] ?? ""}</p>
+      <p className="muted">
+        発表 {fmtDateTime(record.issueTime)}
+        {record.foreign ? " ／ 国外地震" : ""}
+        {record.foreign && coordLabel(record.lat, record.lon) ? ` ／ ${coordLabel(record.lat, record.lon)}` : ""}
+      </p>
+      {TSUNAMI_LABELS[record.tsunamiKind] ? <p className="muted">{TSUNAMI_LABELS[record.tsunamiKind]}</p> : null}
+      {record.tsunamiText ? <p>{record.tsunamiText}</p> : null}
       <CanvasSlot
         build={async () => {
           const { points } = await loadAndResolveQuakePoints(record);
