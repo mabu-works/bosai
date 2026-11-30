@@ -319,3 +319,40 @@ button[aria-pressed="true"] {
 .credit {
   font-size: 13px;
 }
+
+/* 📋 Advisory kinds (stage 3): one block per event inside the
+   kind's card, with a severity colour chip in the bot's canon
+   colour (lib/kind-labels.ts). */
+.advisory-block {
+  border-top: 1px solid var(--border);
+  padding: 10px 0 4px;
+}
+
+.advisory-block:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.advisory-block h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kind-chip {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+}
+
+/* 🏃 Non-official evacuation data (fallback route) is marked as
+   such, in the bot's wording, so it never reads as an official
+   order. */
+.evac-unofficial {
+  color: var(--danger);
+  font-weight: bold;
+}
