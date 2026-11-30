@@ -1,5 +1,5 @@
 /* bosai — A.A.S (A2S) client.
-   Event data (quakes, EEW, tsunami, warnings, typhoons) comes only from
+   Event data (all 15 kinds the hub retains) comes only from
    the A2S public API; there is deliberately no direct P2P / Wolfx
    fallback (the stats page's long-range aggregation is the one documented
    exception). The contract is defined by the aegis-alert-system repo's
@@ -168,6 +168,190 @@ export interface TyphoonValue {
   source: string;
 }
 
+// ==========================================
+// 📋 The remaining kinds (family unification stage 3)
+// ==========================================
+// 📋 bosai displays every kind the hub retains. The kinds below share
+// a "current advisory" shape — a title, a representative time and
+// body lines — and are rendered through the generic advisory pattern
+// (lib/kind-labels.ts); per-kind specifics (colours, labels, units)
+// live in that module's tables, following the Aegis bot canon.
+
+export interface FloodStationValue {
+  name: string;
+  waterLevel: string | null;
+  condition: string | null;
+}
+
+export interface FloodValue {
+  key: string;
+  office: string;
+  river: string;
+  rivers: string[];
+  area: string;
+  category: string;
+  severity: number;
+  cancelled: boolean;
+  reportDatetime: string;
+  title: string;
+  headline: string;
+  text: string;
+  stations: FloodStationValue[];
+  source: string;
+}
+
+export interface SedimentValue {
+  key: string;
+  prefName: string;
+  cityName: string;
+  cityCode: string;
+  reportDatetime: string;
+  headline: string;
+  source: string;
+}
+
+export interface TornadoValue {
+  key: string;
+  office: string;
+  areas: string[];
+  reportDatetime: string;
+  validUntil: string | null;
+  headline: string;
+  text: string;
+  witnessed: boolean;
+  source: string;
+}
+
+export interface RecordRainValue {
+  key: string;
+  office: string;
+  areas: string[];
+  station: string | null;
+  rainfallMm: number | null;
+  rainfallLabel: string | null;
+  rainfallType: "observed" | "analysis" | null;
+  reportDatetime: string;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+export interface LinearRainValue {
+  key: string;
+  office: string;
+  title: string;
+  areas: string[];
+  reportDatetime: string;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+export interface VolcanoValue {
+  key: string;
+  volcanoName: string;
+  category: string;
+  level: number | null;
+  levelName: string | null;
+  areas: string[];
+  reportDatetime: string;
+  title: string;
+  headline: string;
+  text: string;
+  lat: number | null;
+  lon: number | null;
+  source: string;
+}
+
+export interface RiverValue {
+  key: string;
+  metric: "level" | "rain";
+  stationCode: string;
+  stationName: string;
+  riverName: string;
+  systemName: string;
+  value: number | null;
+  rain10m: number | null;
+  observedAt: string;
+  levelState: string;
+  stateSeverity: number;
+  thresholds: {
+    standby: number | null;
+    caution: number | null;
+    refuge: number | null;
+    danger: number | null;
+    flood: number | null;
+  };
+  source: string;
+}
+
+export interface DamValue {
+  key: string;
+  damCode: string;
+  name: string;
+  riverName: string;
+  systemName: string;
+  storageLevel: number | null;
+  storageRate: number | null;
+  inflow: number | null;
+  outflow: number | null;
+  discharging: boolean;
+  observedAt: string;
+  source: string;
+}
+
+export interface HeatStationValue {
+  name: string;
+  wbgt: number;
+}
+
+export interface HeatValue {
+  key: string;
+  areaCode: string;
+  areaName: string;
+  prefName: string;
+  level: number;
+  levelName: string;
+  target1: { date: string; flag: number };
+  target2: { date: string; flag: number };
+  maxWbgt: number | null;
+  maxWbgtStation: string | null;
+  stations: HeatStationValue[];
+  reportDatetime: string;
+  source: string;
+}
+
+export interface EvacuationDistrictValue {
+  name: string;
+  category: string;
+  level: number | null;
+  status: "issued" | "lifted";
+  issuedAt: string | null;
+  households: number | null;
+  people: number | null;
+}
+
+export interface EvacuationValue {
+  key: string;
+  prefCode: string;
+  prefName: string;
+  cityCode: string;
+  cityName: string;
+  status: "issued" | "lifted";
+  maxLevel: number | null;
+  headline: string;
+  announcedAt: string | null;
+  time: string;
+  districts: EvacuationDistrictValue[];
+  totalHouseholds: number | null;
+  totalPeople: number | null;
+  // ✅ false marks the non-official fallback route (Yahoo!天気・災害);
+  // the display must say so, as the bot does (its v1.2.1 label rule).
+  official: boolean;
+  sourceUrl: string;
+  source: string;
+}
+
 export interface A2sStatus {
   eewDelivery?: boolean;
   [name: string]: unknown;
@@ -220,6 +404,30 @@ export function a2sStreamUrl(config: A2sConfig): string {
 // ==========================================
 type Raw = Record<string, unknown>;
 
+// 📋 Every event kind the hub retains (the hub's EVENT_KINDS). The
+// SSE subscription covers all of them and the validation below has a
+// branch for each: no subscribed kind is silently discarded
+// (family unification stage 3; previously flood / sediment / tornado /
+// record-rain / linear-rain / volcano / heat were subscribed but
+// rejected here, and river / dam / evacuation were not subscribed).
+export const A2S_EVENT_KINDS = [
+  "quake",
+  "eew",
+  "tsunami",
+  "warning",
+  "typhoon",
+  "flood",
+  "sediment",
+  "tornado",
+  "record-rain",
+  "linear-rain",
+  "volcano",
+  "river",
+  "dam",
+  "heat",
+  "evacuation",
+] as const;
+
 // 🔍 Minimal shape check per event kind; anything missing a required field
 // is rejected rather than partially displayed.
 export function isA2sEvent(v: unknown): v is A2sEvent {
@@ -251,6 +459,41 @@ export function isA2sEvent(v: unknown): v is A2sEvent {
   }
   if (ev.kind === "typhoon") {
     return typeof ev.time === "string";
+  }
+  if (ev.kind === "flood") {
+    return typeof ev.severity === "number" && typeof ev.reportDatetime === "string" && typeof ev.river === "string";
+  }
+  if (ev.kind === "sediment") {
+    return typeof ev.prefName === "string" && typeof ev.cityName === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "tornado") {
+    return Array.isArray(ev.areas) && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "record-rain") {
+    return typeof ev.office === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "linear-rain") {
+    return typeof ev.title === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "volcano") {
+    return typeof ev.volcanoName === "string" && typeof ev.category === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "river") {
+    return typeof ev.stationCode === "string" && typeof ev.levelState === "string" && typeof ev.observedAt === "string";
+  }
+  if (ev.kind === "dam") {
+    return typeof ev.damCode === "string" && typeof ev.observedAt === "string" && typeof ev.discharging === "boolean";
+  }
+  if (ev.kind === "heat") {
+    return typeof ev.areaName === "string" && typeof ev.level === "number" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "evacuation") {
+    return (
+      typeof ev.prefName === "string" &&
+      typeof ev.cityName === "string" &&
+      Array.isArray(ev.districts) &&
+      typeof ev.official === "boolean"
+    );
   }
   return false;
 }
@@ -601,6 +844,227 @@ export function a2sTyphoonToValue(ev: unknown): TyphoonValue | null {
   };
 }
 
+// 🌊 Convert an A2S designated-river flood forecast into a display value.
+export function a2sFloodToValue(ev: unknown): FloodValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "flood") return null;
+  const rivers = (Array.isArray(ev.rivers) ? ev.rivers : []).map((r) => String(r ?? "")).filter(Boolean);
+  const river = String(ev.river ?? "");
+  return {
+    key: ev.key,
+    office: String(ev.office ?? ""),
+    river,
+    rivers: rivers.length > 0 ? rivers : river ? [river] : [],
+    area: String(ev.area ?? ""),
+    category: String(ev.category ?? ""),
+    severity: numOrNull(ev.severity) ?? 0,
+    cancelled: Boolean(ev.cancelled),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    title: String(ev.title ?? ""),
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    stations: (Array.isArray(ev.stations) ? (ev.stations as Raw[]) : []).map((s) => ({
+      name: String(s?.name ?? ""),
+      waterLevel: typeof s?.waterLevel === "string" ? s.waterLevel : null,
+      condition: typeof s?.condition === "string" ? s.condition : null,
+    })),
+    source: "a2s",
+  };
+}
+
+// 🏔️ Convert an A2S sediment-disaster warning (one per municipality).
+export function a2sSedimentToValue(ev: unknown): SedimentValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "sediment") return null;
+  return {
+    key: ev.key,
+    prefName: String(ev.prefName ?? ""),
+    cityName: String(ev.cityName ?? ""),
+    cityCode: String(ev.cityCode ?? ""),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    headline: String(ev.headline ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌪️ Convert an A2S tornado advisory into a display value.
+export function a2sTornadoToValue(ev: unknown): TornadoValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "tornado") return null;
+  return {
+    key: ev.key,
+    office: String(ev.office ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    validUntil: typeof ev.validUntil === "string" && ev.validUntil ? ev.validUntil : null,
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    witnessed: Boolean(ev.witnessed),
+    source: "a2s",
+  };
+}
+
+// 🌧️ Convert an A2S record short-duration heavy rain report.
+export function a2sRecordRainToValue(ev: unknown): RecordRainValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "record-rain") return null;
+  const rainfallType = ev.rainfallType === "observed" || ev.rainfallType === "analysis" ? ev.rainfallType : null;
+  return {
+    key: ev.key,
+    office: String(ev.office ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    station: typeof ev.station === "string" && ev.station ? ev.station : null,
+    rainfallMm: numOrNull(ev.rainfallMm),
+    rainfallLabel: typeof ev.rainfallLabel === "string" && ev.rainfallLabel ? ev.rainfallLabel : null,
+    rainfallType,
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌧️ Convert an A2S significant-heavy-rain (linear rainband) report.
+export function a2sLinearRainToValue(ev: unknown): LinearRainValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "linear-rain") return null;
+  return {
+    key: ev.key,
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌋 Convert an A2S volcano report into a display value. The structured
+// plume / eruption / ashfall details stay hub-side for now: bosai has
+// no volcano map surface (the bot draws those), so the panel shows the
+// category, alert level, target municipalities and the telegram text.
+export function a2sVolcanoToValue(ev: unknown): VolcanoValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "volcano") return null;
+  const lat = numOrNull(ev.lat);
+  const lon = numOrNull(ev.lon);
+  return {
+    key: ev.key,
+    volcanoName: String(ev.volcanoName ?? ""),
+    category: String(ev.category ?? ""),
+    level: numOrNull(ev.level),
+    levelName: typeof ev.levelName === "string" && ev.levelName ? ev.levelName : null,
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    title: String(ev.title ?? ""),
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    lat: lat !== null && lat >= -90 && lat <= 90 ? lat : null,
+    lon: lon !== null && lon >= -180 && lon <= 180 ? lon : null,
+    source: "a2s",
+  };
+}
+
+// 🏞️ Convert an A2S river observation (snapshot per station).
+export function a2sRiverToValue(ev: unknown): RiverValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "river") return null;
+  const t = (typeof ev.thresholds === "object" && ev.thresholds !== null ? ev.thresholds : {}) as Raw;
+  return {
+    key: ev.key,
+    metric: ev.metric === "rain" ? "rain" : "level",
+    stationCode: String(ev.stationCode ?? ""),
+    stationName: String(ev.stationName ?? ""),
+    riverName: String(ev.riverName ?? ""),
+    systemName: String(ev.systemName ?? ""),
+    value: numOrNull(ev.value),
+    rain10m: numOrNull(ev.rain10m),
+    observedAt: String(ev.observedAt ?? ""),
+    levelState: String(ev.levelState ?? ""),
+    stateSeverity: numOrNull(ev.stateSeverity) ?? 0,
+    thresholds: {
+      standby: numOrNull(t.standby),
+      caution: numOrNull(t.caution),
+      refuge: numOrNull(t.refuge),
+      danger: numOrNull(t.danger),
+      flood: numOrNull(t.flood),
+    },
+    source: "a2s",
+  };
+}
+
+// 🏞️ Convert an A2S dam observation (snapshot per dam).
+export function a2sDamToValue(ev: unknown): DamValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "dam") return null;
+  return {
+    key: ev.key,
+    damCode: String(ev.damCode ?? ""),
+    name: String(ev.name ?? ""),
+    riverName: String(ev.riverName ?? ""),
+    systemName: String(ev.systemName ?? ""),
+    storageLevel: numOrNull(ev.storageLevel),
+    storageRate: numOrNull(ev.storageRate),
+    inflow: numOrNull(ev.inflow),
+    outflow: numOrNull(ev.outflow),
+    discharging: Boolean(ev.discharging),
+    observedAt: String(ev.observedAt ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌡️ Convert an A2S heat-stroke alert (active set per forecast area).
+export function a2sHeatToValue(ev: unknown): HeatValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "heat") return null;
+  const target = (v: unknown): { date: string; flag: number } => {
+    const o = (typeof v === "object" && v !== null ? v : {}) as Raw;
+    return { date: String(o.date ?? ""), flag: numOrNull(o.flag) ?? 0 };
+  };
+  return {
+    key: ev.key,
+    areaCode: String(ev.areaCode ?? ""),
+    areaName: String(ev.areaName ?? ""),
+    prefName: String(ev.prefName ?? ""),
+    level: numOrNull(ev.level) ?? 0,
+    levelName: String(ev.levelName ?? ""),
+    target1: target(ev.target1),
+    target2: target(ev.target2),
+    maxWbgt: numOrNull(ev.maxWbgt),
+    maxWbgtStation: typeof ev.maxWbgtStation === "string" && ev.maxWbgtStation ? ev.maxWbgtStation : null,
+    stations: (Array.isArray(ev.stations) ? (ev.stations as Raw[]) : [])
+      .map((s) => ({ name: String(s?.name ?? ""), wbgt: numOrNull(s?.wbgt) ?? 0 }))
+      .filter((s) => s.name),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🏃 Convert an A2S evacuation order (active set per municipality).
+// The hub retains only status "issued"; "lifted" events are
+// distribution-only and remove the municipality from the active set.
+export function a2sEvacuationToValue(ev: unknown): EvacuationValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "evacuation") return null;
+  return {
+    key: ev.key,
+    prefCode: String(ev.prefCode ?? ""),
+    prefName: String(ev.prefName ?? ""),
+    cityCode: String(ev.cityCode ?? ""),
+    cityName: String(ev.cityName ?? ""),
+    status: ev.status === "lifted" ? "lifted" : "issued",
+    maxLevel: numOrNull(ev.maxLevel),
+    headline: String(ev.headline ?? ""),
+    announcedAt: typeof ev.announcedAt === "string" && ev.announcedAt ? ev.announcedAt : null,
+    time: String(ev.time ?? ""),
+    districts: (Array.isArray(ev.districts) ? (ev.districts as Raw[]) : []).map((d) => ({
+      name: String(d?.name ?? ""),
+      category: String(d?.category ?? ""),
+      level: numOrNull(d?.level),
+      status: d?.status === "lifted" ? ("lifted" as const) : ("issued" as const),
+      issuedAt: typeof d?.issuedAt === "string" && d.issuedAt ? d.issuedAt : null,
+      households: numOrNull(d?.households),
+      people: numOrNull(d?.people),
+    })),
+    totalHouseholds: numOrNull(ev.totalHouseholds),
+    totalPeople: numOrNull(ev.totalPeople),
+    official: Boolean(ev.official),
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
 // ==========================================
 // 🗃 Event store
 // ==========================================
@@ -611,8 +1075,32 @@ export function a2sTyphoonToValue(ev: unknown): TyphoonValue | null {
 const a2sQuakeRecords = new Map<string, QuakeRecord>();
 const a2sWarningValues = new Map<string, WarningValue>();
 const a2sTyphoonValues = new Map<string, TyphoonValue>();
+const a2sFloodValues = new Map<string, FloodValue>();
+const a2sSedimentValues = new Map<string, SedimentValue>();
+const a2sTornadoValues = new Map<string, TornadoValue>();
+const a2sRecordRainValues = new Map<string, RecordRainValue>();
+const a2sLinearRainValues = new Map<string, LinearRainValue>();
+const a2sVolcanoValues = new Map<string, VolcanoValue>();
+const a2sRiverValues = new Map<string, RiverValue>();
+const a2sDamValues = new Map<string, DamValue>();
+const a2sHeatValues = new Map<string, HeatValue>();
+const a2sEvacuationValues = new Map<string, EvacuationValue>();
+// 🏃 Municipalities whose evacuation orders were lifted (distribution-
+// only events); kept so the dashboard can show the lift briefly, the
+// way the tsunami cancellation banner is shown.
+const a2sEvacuationLifted = new Map<string, EvacuationValue>();
 let a2sEewValue: EewValue | null = null;
 let a2sTsunamiValue: TsunamiValue | null = null;
+
+// 🧹 Bound the retained history of the list-style kinds: the hub
+// retains 72 hours, which for volcano observation reports can be
+// hundreds of entries; the dashboard only ever shows the newest few.
+const LIST_KIND_CAP = 100;
+function capByTime<T>(map: Map<string, T>, timeOf: (v: T) => string): void {
+  if (map.size <= LIST_KIND_CAP) return;
+  const sorted = [...map.entries()].sort((a, b) => (timeOf(a[1]) < timeOf(b[1]) ? -1 : timeOf(a[1]) > timeOf(b[1]) ? 1 : 0));
+  for (const [key] of sorted.slice(0, map.size - LIST_KIND_CAP)) map.delete(key);
+}
 // 🔍 Duplicate detection: key + updatedAt.
 const a2sSeenUpdatedAt = new Map<string, string>();
 // 🕐 The newest updatedAt seen, used as the REST `since=` lower bound.
@@ -629,6 +1117,17 @@ export function resetA2sStore(): void {
   a2sQuakeRecords.clear();
   a2sWarningValues.clear();
   a2sTyphoonValues.clear();
+  a2sFloodValues.clear();
+  a2sSedimentValues.clear();
+  a2sTornadoValues.clear();
+  a2sRecordRainValues.clear();
+  a2sLinearRainValues.clear();
+  a2sVolcanoValues.clear();
+  a2sRiverValues.clear();
+  a2sDamValues.clear();
+  a2sHeatValues.clear();
+  a2sEvacuationValues.clear();
+  a2sEvacuationLifted.clear();
   a2sSeenUpdatedAt.clear();
   a2sEewValue = null;
   a2sTsunamiValue = null;
@@ -668,6 +1167,97 @@ export function activeWarnings(): WarningValue[] {
   );
 }
 
+// 🌊 Retained flood forecasts, strongest first (a cancelled forecast
+// stays visible as 解除， like the bot's terminal-state handling).
+export function activeFloods(): FloodValue[] {
+  return [...a2sFloodValues.values()].sort(
+    (a, b) =>
+      b.severity - a.severity ||
+      (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0)
+  );
+}
+
+// 🏔️ Municipalities currently under a sediment-disaster warning.
+export function activeSediments(): SedimentValue[] {
+  return [...a2sSedimentValues.values()].sort(
+    (a, b) =>
+      (a.prefName < b.prefName ? -1 : a.prefName > b.prefName ? 1 : 0) ||
+      (a.cityName < b.cityName ? -1 : a.cityName > b.cityName ? 1 : 0)
+  );
+}
+
+// 🌪️ Retained tornado advisories, newest first.
+export function recentTornadoes(limit = 10): TornadoValue[] {
+  return [...a2sTornadoValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🌧️ Retained record-rain reports, newest first.
+export function recentRecordRains(limit = 10): RecordRainValue[] {
+  return [...a2sRecordRainValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🌧️ Retained linear-rainband reports, newest first.
+export function recentLinearRains(limit = 10): LinearRainValue[] {
+  return [...a2sLinearRainValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🌋 Retained volcano reports, newest first.
+export function recentVolcanoes(limit = 10): VolcanoValue[] {
+  return [...a2sVolcanoValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🏞️ River stations at or above 氾濫注意水位 (stateSeverity >= 2) —
+// the same threshold the bot notifies on. Normal stations are
+// reference data and are not listed on the dashboard.
+export function riverAlerts(): RiverValue[] {
+  return [...a2sRiverValues.values()]
+    .filter((v) => v.stateSeverity >= 2)
+    .sort(
+      (a, b) =>
+        b.stateSeverity - a.stateSeverity ||
+        (a.observedAt < b.observedAt ? 1 : a.observedAt > b.observedAt ? -1 : 0)
+    );
+}
+
+// 🏞️ Dams currently discharging (the transition the hub broadcasts).
+export function dischargingDams(): DamValue[] {
+  return [...a2sDamValues.values()]
+    .filter((v) => v.discharging)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+// 🌡️ Areas currently under a heat-stroke alert (level >= 1).
+export function activeHeatAlerts(): HeatValue[] {
+  return [...a2sHeatValues.values()]
+    .filter((v) => v.level >= 1)
+    .sort((a, b) => b.level - a.level || (a.prefName < b.prefName ? -1 : a.prefName > b.prefName ? 1 : 0));
+}
+
+// 🏃 Municipalities with evacuation orders in effect, strongest
+// alert level first (unknown levels last).
+export function activeEvacuations(): EvacuationValue[] {
+  return [...a2sEvacuationValues.values()].sort(
+    (a, b) =>
+      (b.maxLevel ?? 0) - (a.maxLevel ?? 0) ||
+      (a.prefName < b.prefName ? -1 : a.prefName > b.prefName ? 1 : 0) ||
+      (a.cityName < b.cityName ? -1 : a.cityName > b.cityName ? 1 : 0)
+  );
+}
+
+// 🏃 Municipalities whose orders were lifted, newest first. The
+// dashboard applies its own display window on top of this.
+export function recentLiftedEvacuations(): EvacuationValue[] {
+  return [...a2sEvacuationLifted.values()].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
+}
+
 // 📥 Apply one event to the store. Returns "applied" (state changed),
 // "duplicate" (key + updatedAt already seen) or "invalid" (bad shape).
 export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" {
@@ -696,11 +1286,75 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
     const converted = a2sTyphoonToValue(ev);
     if (!converted) return "invalid";
     a2sTyphoonValues.set(ev.key, converted);
+  } else if (ev.kind === "flood") {
+    const converted = a2sFloodToValue(ev);
+    if (!converted) return "invalid";
+    a2sFloodValues.set(ev.key, converted);
+    capByTime(a2sFloodValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "sediment") {
+    const converted = a2sSedimentToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Active-set semantics (same as warnings): a release only
+    // removes the municipality; releases arrive over SSE only.
+    if ((ev as Raw).released === true) a2sSedimentValues.delete(ev.key);
+    else a2sSedimentValues.set(ev.key, converted);
+  } else if (ev.kind === "tornado") {
+    const converted = a2sTornadoToValue(ev);
+    if (!converted) return "invalid";
+    a2sTornadoValues.set(ev.key, converted);
+    capByTime(a2sTornadoValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "record-rain") {
+    const converted = a2sRecordRainToValue(ev);
+    if (!converted) return "invalid";
+    a2sRecordRainValues.set(ev.key, converted);
+    capByTime(a2sRecordRainValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "linear-rain") {
+    const converted = a2sLinearRainToValue(ev);
+    if (!converted) return "invalid";
+    a2sLinearRainValues.set(ev.key, converted);
+    capByTime(a2sLinearRainValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "volcano") {
+    const converted = a2sVolcanoToValue(ev);
+    if (!converted) return "invalid";
+    a2sVolcanoValues.set(ev.key, converted);
+    capByTime(a2sVolcanoValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "river") {
+    const converted = a2sRiverToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Snapshot semantics: the newest observation per station wins.
+    a2sRiverValues.set(ev.key, converted);
+  } else if (ev.kind === "dam") {
+    const converted = a2sDamToValue(ev);
+    if (!converted) return "invalid";
+    a2sDamValues.set(ev.key, converted);
+  } else if (ev.kind === "heat") {
+    const converted = a2sHeatToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Active-set semantics (same as warnings).
+    if ((ev as Raw).released === true) a2sHeatValues.delete(ev.key);
+    else a2sHeatValues.set(ev.key, converted);
+  } else if (ev.kind === "evacuation") {
+    const converted = a2sEvacuationToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Active-set semantics: the hub retains only "issued"; a
+    // "lifted" event (distribution-only) removes the municipality
+    // from the active set and is kept briefly as a lift notice.
+    if (converted.status === "lifted") {
+      a2sEvacuationValues.delete(ev.key);
+      a2sEvacuationLifted.set(ev.key, converted);
+    } else {
+      a2sEvacuationValues.set(ev.key, converted);
+      a2sEvacuationLifted.delete(ev.key);
+    }
   } else {
     return "invalid";
   }
   a2sSeenUpdatedAt.set(ev.key, updatedAt);
-  if (updatedAt && (a2sLastUpdatedAt === null || updatedAt > a2sLastUpdatedAt)) {
+  // 📌 River / dam observations are snapshot reference data with
+  // constantly advancing updatedAt values; letting them move the
+  // REST `since=` cursor would shrink the gap-recovery window of
+  // the event kinds, so they never advance it.
+  if (ev.kind !== "river" && ev.kind !== "dam" && updatedAt && (a2sLastUpdatedAt === null || updatedAt > a2sLastUpdatedAt)) {
     a2sLastUpdatedAt = updatedAt;
   }
   return "applied";
@@ -740,6 +1394,35 @@ export async function refreshA2sEvents(config: A2sConfig = loadA2sConfig()): Pro
   } catch {
     return false;
   }
+}
+
+// 🏞️ Seed the river / dam snapshots. The hub excludes these kinds
+// from the SSE replay (they are ~14k reference records; current
+// values are a REST concern and only state transitions broadcast),
+// so the general refresh never sees their current state. Fetch each
+// kind explicitly, newest-updated first; the display accessors pick
+// out the alert-worthy subset (riverAlerts / dischargingDams).
+// Failures keep the previous state and never throw.
+export async function refreshA2sWaterEvents(config: A2sConfig = loadA2sConfig()): Promise<boolean> {
+  if (!config?.enabled) return false;
+  let ok = false;
+  let changed = false;
+  for (const kind of ["river", "dam"] as const) {
+    try {
+      const data = (await fetchA2sJson(a2sEventsUrl(config, null, { kind, limit: 1000 }))) as { events?: unknown[] } | null;
+      const events = Array.isArray(data?.events) ? data.events : [];
+      // 📌 REST returns newest-first; apply in reverse so the newest
+      // observation per station settles last.
+      for (const ev of [...events].reverse()) {
+        if (applyA2sEvent(ev) === "applied") changed = true;
+      }
+      ok = true;
+    } catch {
+      // Keep whatever state we already have for this kind.
+    }
+  }
+  if (changed && a2sOnChange) a2sOnChange();
+  return ok;
 }
 
 // 🌋 Fetch quake events and return them merged (used by /quakes and
@@ -800,7 +1483,7 @@ export function startA2sStream(config: A2sConfig = loadA2sConfig()): boolean {
       if (a2sOnChange) a2sOnChange();
     }
   });
-  for (const kind of ["quake", "eew", "tsunami", "warning", "typhoon", "flood", "sediment", "tornado", "record-rain", "linear-rain", "volcano", "heat"]) {
+  for (const kind of A2S_EVENT_KINDS) {
     es.addEventListener(kind, (event) => {
       let ev: A2sEvent;
       try {
