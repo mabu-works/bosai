@@ -6,6 +6,7 @@ import {
   chooseInsetRect,
   chooseLabelRect,
   computeMapView,
+  EEW_PANEL_LEGEND_H,
   ellipsizeToWidth,
   fitFontSizeToWidth,
   isValidCoord,
@@ -14,6 +15,9 @@ import {
   mapCreditForSource,
   mapScaleColor,
   mapScaleLabel,
+  PANEL_LEGEND_GAP,
+  PANEL_OVERVIEW_RECT,
+  panelLegendTop,
   quakeMapRenderable,
   rectOverlapArea,
   remoteRegionOf,
@@ -21,9 +25,11 @@ import {
   tileJobsForView,
   tileSourceForView,
   tileUrlFor,
+  TSUNAMI_PANEL_LEGEND_H,
   useMagnitudeHero,
   worldXToLon,
   worldYToLat,
+  type Rect,
 } from "@/lib/map-geo";
 
 describe("Mercator conversions", () => {
@@ -267,5 +273,47 @@ describe("fitFontSizeToWidth / ellipsizeToWidth", () => {
 
   it("leaves a fitting value untouched", () => {
     expect(ellipsizeToWidth(measure, "熊本県熊本地方", 24, PANEL_W)).toBe("熊本県熊本地方");
+  });
+});
+
+describe("panel legend / overview layout", () => {
+  // 📐 Worst-case panel item ends, derived from drawPanelItem's
+  // height rule (17 + size + 10, or 17 + size + 24 with a note)
+  // applied to the fixed item sequences in lib/map-render.ts:
+  //   EEW (drawEewPanel): 56 + 49 (見出し 22) + 71 (最大震度 44)
+  //     + 49 (発生時刻 22) + 51 (震源 24) + 51 (規模 24)
+  //     + 51 (深さ 24) + 65 (対象地域 24, with note) = 443.
+  //   Tsunami (drawTsunamiPanel): 56 + 49 (発表時刻 22)
+  //     + 57 (発表種別 30) + 65 (対象区域 24, with note) = 227.
+  // Adding a panel item means updating these pins.
+  const EEW_ITEMS_END_MAX = 443;
+  const TSUNAMI_ITEMS_END_MAX = 227;
+
+  const legendRect = (itemsEnd: number, h: number): Rect => ({
+    x: PANEL_OVERVIEW_RECT.x,
+    y: panelLegendTop(itemsEnd),
+    w: PANEL_OVERVIEW_RECT.w,
+    h,
+  });
+
+  it("pins the overview rect to the historical panel-bottom band", () => {
+    expect(PANEL_OVERVIEW_RECT).toEqual({ x: 978, y: 530, w: 284, h: 160 });
+  });
+
+  it("places the legend directly under the items", () => {
+    expect(panelLegendTop(200)).toBe(200 + PANEL_LEGEND_GAP);
+    expect(PANEL_LEGEND_GAP).toBeGreaterThan(0);
+  });
+
+  it("keeps the EEW legend clear of the overview inset at the worst-case item end", () => {
+    const legend = legendRect(EEW_ITEMS_END_MAX, EEW_PANEL_LEGEND_H);
+    expect(rectOverlapArea(legend, PANEL_OVERVIEW_RECT)).toBe(0);
+    expect(legend.y + legend.h).toBeLessThanOrEqual(PANEL_OVERVIEW_RECT.y);
+  });
+
+  it("keeps the tsunami legend clear of the overview inset at the worst-case item end", () => {
+    const legend = legendRect(TSUNAMI_ITEMS_END_MAX, TSUNAMI_PANEL_LEGEND_H);
+    expect(rectOverlapArea(legend, PANEL_OVERVIEW_RECT)).toBe(0);
+    expect(legend.y + legend.h).toBeLessThanOrEqual(PANEL_OVERVIEW_RECT.y);
   });
 });

@@ -127,6 +127,39 @@ export function useMagnitudeHero(
   );
 }
 
+// 🖼️ The panel overview inset rect, shared by every report
+// builder (quake / EEW fill / EEW report / tsunami coast / tsunami
+// report) so the geometry lives in exactly one place. It occupies
+// the panel's bottom band; everything else in the panel must stay
+// above its top edge.
+export const PANEL_OVERVIEW_RECT: Rect = {
+  x: REPORT_PANEL_X + 18,
+  y: REPORT_H - 190,
+  w: 284,
+  h: 160,
+};
+
+// 📋 Vertical extent of the fixed-content panel legends, measured
+// from the legend title's top to the lowest row's bottom as drawn
+// by drawEewPanel / drawTsunamiPanel in lib/map-render.ts. If a
+// legend gains rows, grow its constant with it — the layout test
+// in tests/map-geo.test.ts pins legend vs. overview geometry.
+export const EEW_PANEL_LEGEND_H = 54;
+export const TSUNAMI_PANEL_LEGEND_H = 99;
+
+// 📋 Gap between the last panel item and the legend title.
+export const PANEL_LEGEND_GAP = 14;
+
+// 📋 Legend top for the EEW / tsunami panels: the legend flows
+// directly under the panel items (the quake panel's rule). The
+// previous fixed anchor (REPORT_H - 160) sat INSIDE
+// PANEL_OVERVIEW_RECT, and because every builder draws the
+// overview after the panel, the legend was painted over and
+// never visible.
+export function panelLegendTop(itemsEndY: number): number {
+  return itemsEndY + PANEL_LEGEND_GAP;
+}
+
 // 📐 Smallest font size a panel value may shrink to before the
 // renderer falls back to ellipsis (the panel's own label size).
 export const PANEL_VALUE_MIN_FONT_SIZE = 13;

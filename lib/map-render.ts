@@ -43,6 +43,8 @@ import {
   mapScaleLabel,
   mapScaleRadius,
   OVERVIEW_ZOOM,
+  PANEL_OVERVIEW_RECT,
+  panelLegendTop,
   quakeMapRenderable,
   rectOverlapArea,
   REPORT_H,
@@ -852,7 +854,7 @@ export async function buildIntensityReportCanvas(
   for (const p of points ?? []) counts.set(p.scale, (counts.get(p.scale) ?? 0) + 1);
   // 📌 No observed points (foreign quakes) means no legend to draw.
   if (counts.size > 0) drawLegend(ctx, REPORT_PANEL_X + 18, y + 4, counts);
-  await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, hypo);
+  await drawOverview(ctx, PANEL_OVERVIEW_RECT, usedView, hypo);
   drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }
@@ -1060,7 +1062,11 @@ function drawEewPanel(ctx: CanvasRenderingContext2D, eew: EewValue, headline: st
     .map((a) => a.name)
     .join("、");
   y = drawPanelItem(ctx, y, "対象地域", `${areaCount}地域`, { size: 24, note: topAreas ? `強い地域: ${topAreas}` : undefined });
-  const legendY = REPORT_H - 160;
+  // 📌 The legend flows under the items (panelLegendTop): the old
+  // fixed anchor (REPORT_H - 160) sat inside the overview inset
+  // rect, which the builders draw after the panel, so the legend
+  // was painted over and never visible.
+  const legendY = panelLegendTop(y);
   ctx.fillStyle = "#90a4ae";
   ctx.font = `bold 13px ${MAP_FONT}`;
   ctx.textAlign = "left";
@@ -1123,7 +1129,7 @@ export async function buildEewFillCanvas(eew: EewValue, headline: string): Promi
     groups.push({ label: INSET_LABEL_OG, preference: "bottomRight" as const, fills: ogasawara, coords: ogasawara.map((f) => ({ lat: f.lat, lon: f.lon })) });
   await drawEewInsets(ctx, { x: 0, y: 0, w: REPORT_MAP_W, h: REPORT_H }, mainPlaced, mainHypoPx, groups);
   drawEewPanel(ctx, eew, headline);
-  await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, hypo);
+  await drawOverview(ctx, PANEL_OVERVIEW_RECT, usedView, hypo);
   drawMapCredit(
     ctx,
     mapCreditForSource(
@@ -1161,7 +1167,7 @@ export async function buildEewReportCanvas(eew: EewValue, headline: string): Pro
   if (ogasawara.length > 0) groups.push({ label: INSET_LABEL_OG, preference: "bottomRight", points: ogasawara, hypo: null });
   await drawPointInsets(ctx, { x: 0, y: 0, w: REPORT_MAP_W, h: REPORT_H }, mainPlaced, mainHypoPx, groups);
   drawEewPanel(ctx, eew, headline);
-  await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, hypo);
+  await drawOverview(ctx, PANEL_OVERVIEW_RECT, usedView, hypo);
   drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }
@@ -1208,7 +1214,10 @@ function drawTsunamiPanel(ctx: CanvasRenderingContext2D, tsunami: TsunamiValue) 
     size: 24,
     note: top ? `最も強い区域: ${top.name}` : undefined,
   });
-  const legendY = REPORT_H - 160;
+  // 📌 Same rule as the EEW panel: the legend flows under the
+  // items instead of the old fixed anchor inside the overview
+  // inset rect (see panelLegendTop in lib/map-geo.ts).
+  const legendY = panelLegendTop(y);
   ctx.fillStyle = "#90a4ae";
   ctx.font = `bold 13px ${MAP_FONT}`;
   ctx.textAlign = "left";
@@ -1270,7 +1279,7 @@ export async function buildTsunamiCoastCanvas(tsunami: TsunamiValue): Promise<HT
   }
   ctx.restore();
   drawTsunamiPanel(ctx, tsunami);
-  await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, null);
+  await drawOverview(ctx, PANEL_OVERVIEW_RECT, usedView, null);
   drawMapCredit(
     ctx,
     mapCreditForSource("地図: 国土地理院 / 海岸線: Natural Earth｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H))
@@ -1327,7 +1336,7 @@ export async function buildTsunamiReportCanvas(tsunami: TsunamiValue): Promise<H
     insetGroups
   );
   drawTsunamiPanel(ctx, tsunami);
-  await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, null);
+  await drawOverview(ctx, PANEL_OVERVIEW_RECT, usedView, null);
   drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }
