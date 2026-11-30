@@ -128,6 +128,18 @@ export async function fetchForecast(lat: number, lon: number): Promise<Forecast 
   return parseForecastResponse(json);
 }
 
+// 🌦️ Never-rejecting variant for UI callers: network failures,
+// timeouts and unparsable responses all resolve to null, so the
+// caller can leave its loading state and show an error instead of
+// waiting forever (判断記録 #11).
+export async function fetchForecastSafe(lat: number, lon: number): Promise<Forecast | null> {
+  try {
+    return await fetchForecast(lat, lon);
+  } catch {
+    return null;
+  }
+}
+
 // ==========================================
 // 🌧️ Rain radar (JMA nowcast over GSI tiles, canvas composite)
 // ==========================================
