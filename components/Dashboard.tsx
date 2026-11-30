@@ -11,20 +11,50 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  activeEvacuations,
+  activeFloods,
+  activeHeatAlerts,
+  activeSediments,
   activeTyphoons,
   activeWarnings,
   currentEew,
   currentTsunami,
+  dischargingDams,
   fetchA2sStatus,
   mergedQuakeList,
+  recentLiftedEvacuations,
+  recentLinearRains,
+  recentRecordRains,
+  recentTornadoes,
+  recentVolcanoes,
   refreshA2sEvents,
+  refreshA2sWaterEvents,
+  riverAlerts,
   setA2sOnChange,
   startA2sStream,
   type A2sStatus,
   type EewValue,
 } from "@/lib/a2s";
 import {
+  damAdvisoryItem,
+  evacuationColor,
+  evacuationDistrictLines,
+  evacuationLevelLabel,
+  evacuationSourceLabel,
+  evacuationTitle,
+  floodAdvisoryItem,
+  heatAdvisoryItem,
+  linearRainAdvisoryItem,
+  recordRainAdvisoryItem,
+  riverAdvisoryItem,
+  sedimentAdvisoryItem,
+  tornadoAdvisoryItem,
+  volcanoAdvisoryItem,
+  type AdvisoryItem,
+} from "@/lib/kind-labels";
+import {
   EEW_BANNER_WINDOW_MS,
+  EVACUATION_LIFTED_WINDOW_MS,
   FORECAST_MODEL_NOTE,
   GRADE_LABELS,
   REFRESH_MS,
@@ -83,6 +113,31 @@ function eewHeadline(eew: EewValue): string {
   return base + serial + (eew.isFinal ? "（最終）" : "");
 }
 
+// 📋 One dashboard card for an advisory kind, rendered from the
+// generic advisory items (lib/kind-labels.ts): a colour chip in the
+// bot's severity colour, the title, a meta line and body lines.
+// Kinds without a bosai map surface ship as this panel/list form.
+function AdvisorySection({ title, items }: { title: string; items: AdvisoryItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      {items.map((item) => (
+        <div key={item.key} className="advisory-block">
+          <h3>
+            <span className="kind-chip" style={{ background: item.color }} aria-hidden="true" />
+            {item.title}
+          </h3>
+          {item.meta ? <p className="muted">{item.meta}</p> : null}
+          {item.lines.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 interface WeatherPoint {
   name: string;
   lat: number;
@@ -109,6 +164,10 @@ export default function Dashboard() {
     startA2sStream();
     const refresh = () => {
       void refreshA2sEvents();
+      // 🏞️ River / dam current values are REST-only (the hub
+      // excludes them from the SSE replay), so they are seeded by
+      // their own kind queries on the same cycle.
+      void refreshA2sWaterEvents();
       void fetchA2sStatus().then((s) => {
         if (s) setStatus(s);
       });
@@ -213,6 +272,43 @@ export default function Dashboard() {
   // be presented as current (判断記録 #12).
   const warningsStale = warningsAreStale(warnings, nowMs);
   const typhoons = activeTyphoons();
+  // 📋 The advisory kinds (family unification stage 3): every kind
+  // the hub retains now reaches a dashboard surface.
+  const evacuations = activeEvacuations();
+  const liftedEvacuations = recentLiftedEvacuations().filter((v) => {
+    const t = parseJstTime(v.announcedAt ?? v.time)?.getTime() ?? null;
+    return t !== null && nowMs - t <= EVACUATION_LIFTED_WINDOW_MS && t - nowMs <= 60_000;
+  });
+  const floods = activeFloods();
+  const sediments = activeSediments();
+  const tornadoes = recentTornadoes(5);
+  const recordRains = recentRecordRains(5);
+  const linearRains = recentLinearRains(5);
+  const volcanoes = recentVolcanoes(5);
+  const heatAlerts = activeHeatAlerts();
+  const rivers = riverAlerts();
+  const dams = dischargingDams();
+  // 🏔️ Sediment is one event per municipality; the dashboard
+  // groups the active set by prefecture (cities joined), keeping
+  // the newest headline per prefecture.
+  const sedimentItems: AdvisoryItem[] = (() => {
+    const byPref = new Map<string, typeof sediments>();
+    for (const s of sediments) {
+      const list = byPref.get(s.prefName) ?? [];
+      list.push(s);
+      byPref.set(s.prefName, list);
+    }
+    return [...byPref.entries()].map(([pref, list]) => {
+      const first = list[0];
+      const item = sedimentAdvisoryItem(first);
+      return {
+        ...item,
+        key: `sediment-${pref}`,
+        title: `土砂災害警戒情報 ${pref}`,
+        lines: [`対象市町村: ${list.map((s) => s.cityName).join("、")}`, ...(first.headline ? [first.headline] : [])],
+      };
+    });
+  })();
 
   // 🚨 EEW banner window: within 10 minutes of issue (60s future skew).
   const eewIssueMs = eew ? parseJstTime(eew.issueTime)?.getTime() ?? null : null;
@@ -320,6 +416,63 @@ export default function Dashboard() {
         <section className="banner banner-cancel" aria-live="polite">
           <strong>津波警報・注意報は解除されました</strong>
           <span>（{fmtDateTime(tsunami?.time)}発表分）</span>
+        </section>
+      ) : null}
+
+      {evacuations.length > 0 || liftedEvacuations.length > 0 ? (
+        <section className="card" aria-live="polite">
+          <h2>避難情報</h2>
+          {evacuations.map((v) => {
+            const districts = evacuationDistrictLines(v);
+            const rest = v.districts.length - districts.length;
+            return (
+              <div key={v.key} className="advisory-block">
+                <h3>
+                  <span className="kind-chip" style={{ background: evacuationColor(v) }} aria-hidden="true" />
+                  {evacuationTitle(v)}
+                </h3>
+                {/* ⚠️ Non-official (fallback-route) data must never
+                    read as an official order: the bot marks it in
+                    the embed, the web marks it here. */}
+                {!v.official ? (
+                  <p className="evac-unofficial">
+                    ⚠️ 非公式ソース（Yahoo!天気・災害）: この情報は公式ポータル由来ではありません。避難の判断は自治体・都道府県の公式発表を確認してください
+                  </p>
+                ) : null}
+                <p className="muted">
+                  {[
+                    v.maxLevel !== null ? evacuationLevelLabel(v.maxLevel) : null,
+                    v.headline || null,
+                    v.announcedAt ? `${v.announcedAt}発表` : null,
+                    v.totalHouseholds !== null ? `対象 ${v.totalHouseholds.toLocaleString("ja-JP")}世帯` : null,
+                    v.totalPeople !== null ? `${v.totalPeople.toLocaleString("ja-JP")}人` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ／ ")}
+                </p>
+                {districts.length > 0 ? (
+                  <p>
+                    対象地区（{v.districts.length}地区）: {districts.join("、")}
+                    {rest > 0 ? ` ほか${rest}地区` : ""}
+                  </p>
+                ) : null}
+                {v.sourceUrl ? (
+                  <p className="muted">
+                    出典:{" "}
+                    <a href={v.sourceUrl} target="_blank" rel="noreferrer">
+                      {evacuationSourceLabel(v)}
+                    </a>
+                    ｜A.A.S 編集電文
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
+          {liftedEvacuations.map((v) => (
+            <p key={v.key} className="muted">
+              {evacuationTitle(v)}（{fmtDateTime(v.announcedAt ?? v.time)}発表分）
+            </p>
+          ))}
         </section>
       ) : null}
 
@@ -540,6 +693,16 @@ export default function Dashboard() {
           ))}
         </section>
       ) : null}
+
+      <AdvisorySection title="指定河川洪水予報" items={floods.map(floodAdvisoryItem)} />
+      <AdvisorySection title="土砂災害警戒情報" items={sedimentItems} />
+      <AdvisorySection title="竜巻注意情報" items={tornadoes.map(tornadoAdvisoryItem)} />
+      <AdvisorySection title="記録的短時間大雨情報" items={recordRains.map(recordRainAdvisoryItem)} />
+      <AdvisorySection title="顕著な大雨に関する情報" items={linearRains.map(linearRainAdvisoryItem)} />
+      <AdvisorySection title="火山情報" items={volcanoes.map(volcanoAdvisoryItem)} />
+      <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
+      <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
+      <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} />
 
       <p className="status-line muted">
         {status?.eewDelivery ? "A.A.S: 接続中（EEW配信あり）" : "A.A.S: 接続中"}
