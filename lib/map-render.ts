@@ -1,10 +1,13 @@
 /* bosai — map image generation (browser Canvas).
    A browser port of the Aegis Discord bot's map renderers
    (src/intensity-map.ts and siblings). The background is the GSI pale
-   map, fetched from the browser with CORS; tiles that fail are filled
-   with the sea colour, missing areas trigger a zoom-out rebuild, and if
-   every tile fails a dark-navy + lat/lon grid fallback background is
-   used so drawing always continues. Credit lines use the bot's format
+   map, fetched from the browser with CORS; a view centred outside the
+   GSI coverage (foreign epicentres) uses OpenStreetMap standard tiles
+   instead, with the matching credit (lib/map-geo.ts tileSourceForView).
+   Tiles that fail are filled with the sea colour, missing areas
+   trigger a zoom-out rebuild, and if every tile fails a dark-navy +
+   lat/lon grid fallback background is used so drawing always
+   continues. Credit lines use the bot's format
    ("地図: 国土地理院 / …｜A.A.S 編集電文").
    Geometry lives in lib/map-geo.ts, data resolution in lib/map-data.ts. */
 
@@ -31,12 +34,13 @@ import {
   MAP_SCALE_ORDER,
   MAP_SEA_COLOR,
   MAP_TILE_SIZE,
-  MAP_TILE_URL,
   MAP_TILE_ZOOM_FALLBACK_STEPS,
+  mapCreditForSource,
   mapScaleColor,
   mapScaleLabel,
   mapScaleRadius,
   OVERVIEW_ZOOM,
+  quakeMapRenderable,
   rectOverlapArea,
   REPORT_H,
   REPORT_MAP_W,
@@ -45,11 +49,14 @@ import {
   REPORT_W,
   splitRemotePoints,
   tileJobsForView,
+  tileSourceForView,
+  tileUrlFor,
   worldXToLon,
   worldYToLat,
   type LatLon,
   type MapView,
   type Rect,
+  type TileSource,
 } from "./map-geo";
 
 const MAP_FONT = '"Noto Sans JP", "Hiragino Kaku Gothic ProN", sans-serif';
@@ -101,12 +108,12 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
   return canvas;
 }
 
-// 🔄 Tile images, cached per page; failures resolve to null.
+// 🔄 Tile images, cached per page and source; failures resolve to null.
 const tileImageCache = new Map<string, Promise<HTMLImageElement | null>>();
-function fetchTileImage(zoom: number, tx: number, ty: number): Promise<HTMLImageElement | null> {
+function fetchTileImage(source: TileSource, zoom: number, tx: number, ty: number): Promise<HTMLImageElement | null> {
   const max = 2 ** zoom;
   if (tx < 0 || ty < 0 || tx >= max || ty >= max) return Promise.resolve(null);
-  const key = `${zoom}/${tx}/${ty}`;
+  const key = `${source}/${zoom}/${tx}/${ty}`;
   if (!tileImageCache.has(key)) {
     tileImageCache.set(
       key,
@@ -122,11 +129,18 @@ function fetchTileImage(zoom: number, tx: number, ty: number): Promise<HTMLImage
           clearTimeout(timer);
           resolve(null);
         };
-        img.src = `${MAP_TILE_URL}/${zoom}/${tx}/${ty}.png`;
+        img.src = tileUrlFor(source, zoom, tx, ty);
       })
     );
   }
   return tileImageCache.get(key)!;
+}
+
+// 🗺️ Fetch every tile job of a view from the source that serves it.
+function fetchTilesForView(view: MapView, w: number, h: number) {
+  const source = tileSourceForView(view, w, h);
+  const jobs = tileJobsForView(view, w, h);
+  return Promise.all(jobs.map((j) => fetchTileImage(source, view.zoom, j.tx, j.ty))).then((tiles) => ({ jobs, tiles }));
 }
 
 // ==========================================
@@ -277,16 +291,14 @@ async function paintTiles(
   const minSpan = opts.minSpan ?? null;
   const maxZoom = opts.maxZoom ?? MAP_MAX_ZOOM;
   let cur = view;
-  let jobs = tileJobsForView(cur, region.w, region.h);
-  let tiles = await Promise.all(jobs.map((j) => fetchTileImage(cur.zoom, j.tx, j.ty)));
+  let { jobs, tiles } = await fetchTilesForView(cur, region.w, region.h);
   for (
     let step = 0;
     tiles.some((t) => t === null) && step < MAP_TILE_ZOOM_FALLBACK_STEPS && cur.zoom > MAP_MIN_ZOOM;
     step++
   ) {
     cur = computeMapView(fitCoords, region.w, region.h, snap, freeOrigin, cur.zoom - 1, minSpan);
-    jobs = tileJobsForView(cur, region.w, region.h);
-    tiles = await Promise.all(jobs.map((j) => fetchTileImage(cur.zoom, j.tx, j.ty)));
+    ({ jobs, tiles } = await fetchTilesForView(cur, region.w, region.h));
   }
   const toPx = regionToPx(region, cur);
   const latLonView = {
@@ -618,7 +630,8 @@ async function drawOverview(
   const ty1 = Math.floor(wy1 / MAP_TILE_SIZE);
   const jobs: { tx: number; ty: number }[] = [];
   for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) jobs.push({ tx, ty });
-  const tiles = await Promise.all(jobs.map((j) => fetchTileImage(z, j.tx, j.ty)));
+  // 📌 The overview always frames Japan, so it always uses GSI tiles.
+  const tiles = await Promise.all(jobs.map((j) => fetchTileImage("gsi", z, j.tx, j.ty)));
   tiles.forEach((img, i) => {
     if (!img) return;
     const j = jobs[i];
@@ -687,12 +700,15 @@ export async function buildIntensityMarkerCanvas(
   record: MergedQuake | null,
   opts: { places?: Place[] } = {}
 ): Promise<HTMLCanvasElement | null> {
-  if (!points || points.length === 0) return null;
+  const hypo: LatLon | null = isValidCoord(record?.lat, record?.lon) ? { lat: record!.lat as number, lon: record!.lon as number } : null;
+  // 📍 No points and no hypocentre means no subject to draw. A foreign
+  // quake with coordinates but zero points still gets a
+  // hypocentre-centred map (quakeMapRenderable).
+  if (!quakeMapRenderable(points ?? [], hypo)) return null;
   const canvas = makeCanvas(1200, 900);
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const hypo: LatLon | null = isValidCoord(record?.lat, record?.lon) ? { lat: record!.lat as number, lon: record!.lon as number } : null;
-  const { main, southwest, ogasawara } = splitRemotePoints(points);
+  const { main, southwest, ogasawara } = splitRemotePoints(points ?? []);
   const mainCoords: LatLon[] = [...main];
   if (hypo) mainCoords.push(hypo);
   const region: MapRegion = { ox: 0, oy: 0, w: 1200, h: 900, view: computeMapView(mainCoords, 1200, 900) };
@@ -721,7 +737,7 @@ export async function buildIntensityMarkerCanvas(
   ctx.textBaseline = "top";
   ctx.fillText(lines[0], 24, 20);
   ctx.fillText(lines[1], 24, 52);
-  drawMapCredit(ctx, "地図: 国土地理院｜A.A.S 編集電文", 892);
+  drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, 1200, 900)), 892);
   return canvas;
 }
 
@@ -766,12 +782,15 @@ export async function buildIntensityReportCanvas(
   record: MergedQuake | null,
   opts: { places?: Place[] } = {}
 ): Promise<HTMLCanvasElement | null> {
-  if (!points || points.length === 0) return null;
+  const hypo: LatLon | null = isValidCoord(record?.lat, record?.lon) ? { lat: record!.lat as number, lon: record!.lon as number } : null;
+  // 📍 No points and no hypocentre means no subject to draw. A foreign
+  // quake with coordinates but zero points still gets a
+  // hypocentre-centred map (quakeMapRenderable).
+  if (!quakeMapRenderable(points ?? [], hypo)) return null;
   const canvas = makeCanvas(REPORT_W, REPORT_H);
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const hypo: LatLon | null = isValidCoord(record?.lat, record?.lon) ? { lat: record!.lat as number, lon: record!.lon as number } : null;
-  const { main, southwest, ogasawara } = splitRemotePoints(points);
+  const { main, southwest, ogasawara } = splitRemotePoints(points ?? []);
   const mainCoords: LatLon[] = [...main];
   if (hypo) mainCoords.push(hypo);
   const region: MapRegion = { ox: 0, oy: 0, w: REPORT_MAP_W, h: REPORT_H, view: computeMapView(mainCoords, REPORT_MAP_W, REPORT_H) };
@@ -807,10 +826,11 @@ export async function buildIntensityReportCanvas(
     color: record?.tsunamiKind === "Advisory" || record?.tsunamiKind === "Warning" ? "#ff8a80" : "#ffffff",
   });
   const counts = new Map<number, number>();
-  for (const p of points) counts.set(p.scale, (counts.get(p.scale) ?? 0) + 1);
-  drawLegend(ctx, REPORT_PANEL_X + 18, y + 4, counts);
+  for (const p of points ?? []) counts.set(p.scale, (counts.get(p.scale) ?? 0) + 1);
+  // 📌 No observed points (foreign quakes) means no legend to draw.
+  if (counts.size > 0) drawLegend(ctx, REPORT_PANEL_X + 18, y + 4, counts);
   await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, hypo);
-  drawMapCredit(ctx, "地図: 国土地理院｜A.A.S 編集電文");
+  drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }
 
@@ -1081,7 +1101,13 @@ export async function buildEewFillCanvas(eew: EewValue, headline: string): Promi
   await drawEewInsets(ctx, { x: 0, y: 0, w: REPORT_MAP_W, h: REPORT_H }, mainPlaced, mainHypoPx, groups);
   drawEewPanel(ctx, eew, headline);
   await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, hypo);
-  drawMapCredit(ctx, "地図: 国土地理院 / 区域: NII 気象庁防災情報XMLフォーマット・データセット｜A.A.S 編集電文");
+  drawMapCredit(
+    ctx,
+    mapCreditForSource(
+      "地図: 国土地理院 / 区域: NII 気象庁防災情報XMLフォーマット・データセット｜A.A.S 編集電文",
+      tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)
+    )
+  );
   return { canvas, resolved: fills.length, unresolved };
 }
 
@@ -1113,7 +1139,7 @@ export async function buildEewReportCanvas(eew: EewValue, headline: string): Pro
   await drawPointInsets(ctx, { x: 0, y: 0, w: REPORT_MAP_W, h: REPORT_H }, mainPlaced, mainHypoPx, groups);
   drawEewPanel(ctx, eew, headline);
   await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, hypo);
-  drawMapCredit(ctx, "地図: 国土地理院｜A.A.S 編集電文");
+  drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }
 
@@ -1206,7 +1232,10 @@ export async function buildTsunamiCoastCanvas(tsunami: TsunamiValue): Promise<HT
   ctx.restore();
   drawTsunamiPanel(ctx, tsunami);
   await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, null);
-  drawMapCredit(ctx, "地図: 国土地理院 / 海岸線: Natural Earth｜A.A.S 編集電文");
+  drawMapCredit(
+    ctx,
+    mapCreditForSource("地図: 国土地理院 / 海岸線: Natural Earth｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H))
+  );
   return canvas;
 }
 
@@ -1260,6 +1289,6 @@ export async function buildTsunamiReportCanvas(tsunami: TsunamiValue): Promise<H
   );
   drawTsunamiPanel(ctx, tsunami);
   await drawOverview(ctx, { x: REPORT_PANEL_X + 18, y: REPORT_H - 190, w: 284, h: 160 }, usedView, null);
-  drawMapCredit(ctx, "地図: 国土地理院｜A.A.S 編集電文");
+  drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }

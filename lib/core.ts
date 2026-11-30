@@ -129,6 +129,13 @@ export function scaleLabel(scale: number): string {
   if (!Number.isFinite(scale) || scale <= 0) return "不明";
   return SCALE_LABELS[scale] ?? String(scale);
 }
+// 📰 Summary wording for the strongest intensity. Observation-less
+// events (foreign telegrams arrive with maxScale -1) read
+// 「震度観測なし」, never 「最大震度 不明」; the detail headline's
+// badge is omitted for the same events so the two never disagree.
+export function maxScaleText(scale: number): string {
+  return scale >= 0 ? `最大震度 ${scaleLabel(scale)}` : "震度観測なし";
+}
 // 🎨 Colour band for an intensity code.
 export function scaleStyle(scale: number): { min?: number; color: string; cls: string } {
   for (const s of SCALE_COLORS) if (scale >= s.min) return s;

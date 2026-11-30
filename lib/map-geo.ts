@@ -9,6 +9,44 @@
 // ------------------------------------------
 export const MAP_TILE_SIZE = 256;
 export const MAP_TILE_URL = "https://cyberjapandata.gsi.go.jp/xyz/pale";
+export const MAP_TILE_URL_OSM = "https://tile.openstreetmap.org";
+// 🌍 The GSI pale map only carries land tiles around Japan. A view
+// centred outside this box (foreign epicentres such as the Aleutians)
+// would be all sea / missing tiles, so it is drawn from OpenStreetMap
+// standard tiles instead (same rule as the Aegis bot, GSI_COVERAGE).
+export const GSI_COVERAGE = { latMin: 20, latMax: 46, lonMin: 122, lonMax: 150 };
+
+export type TileSource = "gsi" | "osm";
+
+// 🗺️ Which tile source serves a view: "gsi" when the view centre is
+// inside GSI_COVERAGE, "osm" otherwise (pure).
+export function tileSourceForView(view: MapView, w: number, h: number): TileSource {
+  const centerLon = worldXToLon(view.left + w / 2, view.zoom);
+  const centerLat = worldYToLat(view.top + h / 2, view.zoom);
+  const inside =
+    centerLat >= GSI_COVERAGE.latMin &&
+    centerLat <= GSI_COVERAGE.latMax &&
+    centerLon >= GSI_COVERAGE.lonMin &&
+    centerLon <= GSI_COVERAGE.lonMax;
+  return inside ? "gsi" : "osm";
+}
+
+// 🗺️ Tile URL for a source (pure).
+export function tileUrlFor(source: TileSource, zoom: number, tx: number, ty: number): string {
+  const base = source === "osm" ? MAP_TILE_URL_OSM : MAP_TILE_URL;
+  return `${base}/${zoom}/${tx}/${ty}.png`;
+}
+
+// 📝 Credit line matched to the tiles actually drawn: only the
+// 「地図: 国土地理院」 part is swapped for the OSM attribution; data
+// credits after it are kept as-is (pure).
+export function mapCreditForSource(credit: string, source: TileSource): string {
+  if (source === "gsi") return credit;
+  if (credit.includes("地図: 国土地理院")) {
+    return credit.replace("地図: 国土地理院", "地図: © OpenStreetMap contributors");
+  }
+  return `地図: © OpenStreetMap contributors / ${credit}`;
+}
 // 🌊 The sea colour of the pale GSI tiles (measured from real tiles).
 // Tiles that cannot be fetched are filled with it so the map stays
 // visually continuous.
@@ -189,6 +227,17 @@ export function computeMapView(
     left: Math.floor((cx - vpW / 2) / snap) * snap,
     top: Math.floor((cy - vpH / 2) / snap) * snap,
   };
+}
+
+/**
+ * Whether an intensity map can be drawn at all: it needs at least one
+ * plot point, or a valid hypocentre to centre on. Foreign telegrams
+ * carry coordinates but no domestic observation points, so the
+ * hypocentre alone is a valid subject (a hypocentre-centred map);
+ * with neither, no map is produced and the page omits the section.
+ */
+export function quakeMapRenderable(points: readonly LatLon[], hypo: LatLon | null): boolean {
+  return points.length > 0 || hypo !== null;
 }
 
 // 🗺️ Tile coordinates needed to cover a w×h region under a view.

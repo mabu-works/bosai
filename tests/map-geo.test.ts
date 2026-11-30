@@ -9,12 +9,16 @@ import {
   isValidCoord,
   latToWorldY,
   lonToWorldX,
+  mapCreditForSource,
   mapScaleColor,
   mapScaleLabel,
+  quakeMapRenderable,
   rectOverlapArea,
   remoteRegionOf,
   splitRemotePoints,
   tileJobsForView,
+  tileSourceForView,
+  tileUrlFor,
   worldXToLon,
   worldYToLat,
 } from "@/lib/map-geo";
@@ -152,5 +156,54 @@ describe("label and inset placement", () => {
     const rect = chooseInsetRect(obstacles, "bottomLeft", [], mapRect);
     const hides = 60 + 16 > rect.x && 60 - 16 < rect.x + rect.w && 660 + 16 > rect.y && 660 - 16 < rect.y + rect.h;
     expect(hides).toBe(false);
+  });
+});
+
+describe("tileSourceForView / tileUrlFor", () => {
+  // 🗺️ Views are fitted exactly the way the report builder fits them.
+  const viewFor = (lat: number, lon: number) => computeMapView([{ lat, lon }], 960, 720);
+  it("selects OSM for a foreign epicentre outside GSI coverage (Aleutian M7.5, 51.6N/177.0E)", () => {
+    expect(tileSourceForView(viewFor(51.6, 177.0), 960, 720)).toBe("osm");
+  });
+  it("selects OSM for Taiwan too (island centre lon ~121 is west of the coverage box, as in the bot)", () => {
+    expect(tileSourceForView(viewFor(23.9, 120.9), 960, 720)).toBe("osm");
+  });
+  it("selects GSI for an in-coverage foreign epicentre (off Yonaguni, 24.3N/123.0E)", () => {
+    expect(tileSourceForView(viewFor(24.3, 123.0), 960, 720)).toBe("gsi");
+  });
+  it("selects GSI for a domestic epicentre (Kumamoto)", () => {
+    expect(tileSourceForView(viewFor(32.8, 130.7), 960, 720)).toBe("gsi");
+  });
+  it("builds per-source tile URLs", () => {
+    expect(tileUrlFor("gsi", 9, 450, 200)).toBe("https://cyberjapandata.gsi.go.jp/xyz/pale/9/450/200.png");
+    expect(tileUrlFor("osm", 9, 450, 200)).toBe("https://tile.openstreetmap.org/9/450/200.png");
+  });
+});
+
+describe("mapCreditForSource", () => {
+  it("keeps the GSI credit for GSI tiles", () => {
+    expect(mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", "gsi")).toBe("地図: 国土地理院｜A.A.S 編集電文");
+  });
+  it("swaps only the map attribution for OSM tiles, keeping data credits", () => {
+    expect(mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", "osm")).toBe(
+      "地図: © OpenStreetMap contributors｜A.A.S 編集電文"
+    );
+    expect(mapCreditForSource("地図: 国土地理院 / 海岸線: Natural Earth｜A.A.S 編集電文", "osm")).toBe(
+      "地図: © OpenStreetMap contributors / 海岸線: Natural Earth｜A.A.S 編集電文"
+    );
+  });
+});
+
+describe("quakeMapRenderable", () => {
+  it("renders a hypocentre-only foreign quake (real Aleutian shape: points [], lat/lon present)", () => {
+    expect(quakeMapRenderable([], { lat: 51.6, lon: 177.0 })).toBe(true);
+  });
+  it("renders a domestic quake with points, with or without a hypocentre", () => {
+    const pts = [{ lat: 32.8, lon: 130.7 }];
+    expect(quakeMapRenderable(pts, { lat: 32.8, lon: 130.7 })).toBe(true);
+    expect(quakeMapRenderable(pts, null)).toBe(true);
+  });
+  it("produces no map when there are neither points nor a hypocentre", () => {
+    expect(quakeMapRenderable([], null)).toBe(false);
   });
 });
