@@ -4,7 +4,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| バージョン | 1.0.5 |
+| バージョン | 1.0.8 |
 | 状態 | 稼働中（2026-11-28 に再構築版 v1.0.0 へ切替済み） |
 | 稼働先 | Vercel（https://bosai.vercel.app） |
 | 実装 | Next.js (App Router) + TypeScript |
