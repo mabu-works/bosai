@@ -12,7 +12,7 @@
    Geometry lives in lib/map-geo.ts, data resolution in lib/map-data.ts. */
 
 import type { EewValue, MergedQuake, TsunamiValue } from "./a2s";
-import { coordLabel, depthLabel, GRADE_RANK, parseJstTime, strongestTsunamiArea, TSUNAMI_LABELS, tsunamiDisplayGrade, tsunamiGradeLabel } from "./core";
+import { coordLabel, depthLabel, GRADE_RANK, parseJstTime, strongestTsunamiArea, tsunamiKindTerm, tsunamiDisplayGrade, tsunamiGradeLabel } from "./core";
 import { regionLabel } from "./regions";
 import { eewCoreName, type EewFill, type MultiPolygon, type PlotPoint, type TsunamiCoastArea, type TsunamiZoneArea } from "./map-data";
 import type { Place } from "./places";
@@ -845,7 +845,7 @@ export async function buildIntensityReportCanvas(
     const coords = coordLabel(record?.lat, record?.lon);
     y = drawPanelItem(ctx, y, "地域", regionLabel(record?.lat, record?.lon), { size: 24, note: coords || undefined });
   }
-  const tsunamiText = TSUNAMI_LABELS[record?.tsunamiKind ?? "Unknown"] ?? "―";
+  const tsunamiText = tsunamiKindTerm(record?.tsunamiKind, record?.foreign ?? false) ?? "―";
   y = drawPanelItem(ctx, y, "津波", tsunamiText, {
     size: 24,
     color: record?.tsunamiKind === "Advisory" || record?.tsunamiKind === "Warning" ? "#ff8a80" : "#ffffff",

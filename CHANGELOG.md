@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### 変更
+- 津波の見通し（tsunamiKind）の表示文言を Aegis Bot の正典（TSUNAMI_KIND_TEXTS）へ統一した（ページ側は文の形、地図パネルは短い正規語。NonEffective は None と区別し、国外の Unknown は「情報なし」と表示する。判断記録 #14、Aegis 系全体統一・段階 1）
+
 ## v1.0.5（2026-11-30）
 
 ### 修正

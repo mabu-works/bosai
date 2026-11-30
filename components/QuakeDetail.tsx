@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
-import { TSUNAMI_LABELS, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
+import { tsunamiKindLabel, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
 import CanvasSlot from "./CanvasSlot";
@@ -84,7 +84,7 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
         {record.foreign ? " ／ 国外地震" : ""}
         {record.foreign && coordLabel(record.lat, record.lon) ? ` ／ ${coordLabel(record.lat, record.lon)}` : ""}
       </p>
-      {TSUNAMI_LABELS[record.tsunamiKind] ? <p className="muted">{TSUNAMI_LABELS[record.tsunamiKind]}</p> : null}
+      <p className="muted">{tsunamiKindLabel(record.tsunamiKind, record.foreign)}</p>
       {record.tsunamiText ? <p>{record.tsunamiText}</p> : null}
       <CanvasSlot
         build={async () => {
