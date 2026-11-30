@@ -44,6 +44,7 @@ import {
   evacuationTitle,
   floodAdvisoryItem,
   heatAdvisoryItem,
+  issuedMeta,
   linearRainAdvisoryItem,
   recordRainAdvisoryItem,
   riverAdvisoryItem,
@@ -664,6 +665,9 @@ export default function Dashboard() {
               <h3>
                 {w.prefName} {w.areaName}
               </h3>
+              {issuedMeta(w.reportDatetime) ? (
+                <p className="muted">{issuedMeta(w.reportDatetime)}</p>
+              ) : null}
               <p className="muted">{w.headline}</p>
               <ul className="warning-items">
                 {w.warnings.map((item) => (
