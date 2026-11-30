@@ -94,6 +94,32 @@ describe("TSUNAMI_LABELS", () => {
   it("covers the Checking kind carried by foreign telegrams", () => {
     expect(TSUNAMI_LABELS["Checking"]).toBe("津波の有無は調査中");
   });
+  it("covers every tsunami kind the hub can emit", () => {
+    // 📌 A.A.S の変換器が出し得る tsunamiKind の全集合: P2P の
+    // domesticTsunami 原文 (None / Checking / NonEffective /
+    // Forecast / Advisory / Warning)、DMDSS のコメント判定
+    // (None / Checking / Forecast / Warning / Advisory /
+    // Unknown)、国外ソース (None / Warning / Unknown) の和集合。
+    // 欠けると詳細ページなどで津波の行が無言で消える (判断記録 #9)
+    const HUB_TSUNAMI_KINDS = [
+      "None",
+      "Checking",
+      "NonEffective",
+      "Forecast",
+      "Advisory",
+      "Warning",
+      "Unknown",
+    ];
+    for (const kind of HUB_TSUNAMI_KINDS) {
+      expect(TSUNAMI_LABELS[kind], kind).toBeTruthy();
+    }
+  });
+  it("renders NonEffective as no tsunami concern, like None", () => {
+    // 📌 NonEffective は気象庁の「この地震による津波の心配はあり
+    // ません」が確定した状態で、None と同じ表示にする
+    expect(TSUNAMI_LABELS["NonEffective"]).toBe("津波の心配なし");
+    expect(TSUNAMI_LABELS["NonEffective"]).toBe(TSUNAMI_LABELS["None"]);
+  });
 });
 
 describe("numOrNull", () => {

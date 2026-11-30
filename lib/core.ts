@@ -52,8 +52,14 @@ export const SCALE_COLORS: { min: number; color: string; cls: string }[] = [
   { min: 10, color: "#54687f", cls: "scale-1" },
 ];
 
+// 🌊 津波の見通し (A.A.S の tsunamiKind) → 表示文。ハブの変換器が
+// 出し得る全値 (None / Checking / NonEffective / Forecast /
+// Advisory / Warning / Unknown) を欠かさず収録すること。欠けた値は
+// 詳細ページ・ダッシュボード・レポート地図で津波の行が無言で
+// 消える (判断記録 #9)
 export const TSUNAMI_LABELS: Record<string, string> = {
   None: "津波の心配なし",
+  NonEffective: "津波の心配なし",
   Forecast: "若干の海面変動の可能性あり",
   Advisory: "津波注意報レベル",
   Warning: "津波警報レベル",
