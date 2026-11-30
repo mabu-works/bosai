@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   GRADE_LABELS,
   TSUNAMI_LABELS,
+  TSUNAMI_TERMS,
+  tsunamiKindLabel,
+  tsunamiKindTerm,
   coordLabel,
   depthLabel,
   fmtTime,
@@ -111,7 +114,7 @@ describe("coordLabel", () => {
 
 describe("TSUNAMI_LABELS", () => {
   it("covers the Checking kind carried by foreign telegrams", () => {
-    expect(TSUNAMI_LABELS["Checking"]).toBe("津波の有無は調査中");
+    expect(TSUNAMI_LABELS["Checking"]).toBe("調査中");
   });
   it("covers every tsunami kind the hub can emit", () => {
     // 📌 A.A.S の変換器が出し得る tsunamiKind の全集合: P2P の
@@ -131,25 +134,62 @@ describe("TSUNAMI_LABELS", () => {
     ];
     for (const kind of HUB_TSUNAMI_KINDS) {
       expect(TSUNAMI_LABELS[kind], kind).toBeTruthy();
+      expect(TSUNAMI_TERMS[kind], kind).toBeTruthy();
     }
   });
-  it("renders NonEffective as no tsunami concern, like None", () => {
-    // 📌 NonEffective は気象庁の「この地震による津波の心配はあり
-    // ません」が確定した状態で、None と同じ表示にする
-    expect(TSUNAMI_LABELS["NonEffective"]).toBe("津波の心配なし");
-    expect(TSUNAMI_LABELS["NonEffective"]).toBe(TSUNAMI_LABELS["None"]);
+  it("matches the Aegis Bot canon wording for every value, in both forms", () => {
+    // 📌 文言の正は Bot の TSUNAMI_KIND_TEXTS (判断記録 #14)。
+    // 文の形 (embed) と短い正規語 (term) の両方を値ごとに固定する
+    const CANON: Record<string, { embed: string; term: string }> = {
+      None: { embed: "津波の心配はありません", term: "心配なし" },
+      NonEffective: {
+        embed: "若干の海面変動が予想されますが、津波被害の心配はありません",
+        term: "若干の海面変動（心配なし）",
+      },
+      Forecast: { embed: "若干の海面変動の可能性があります", term: "若干の海面変動" },
+      Advisory: { embed: "津波注意報が発表されています", term: "津波注意報" },
+      Warning: { embed: "津波警報が発表されています", term: "津波警報" },
+      Checking: { embed: "調査中", term: "調査中" },
+      Unknown: { embed: "調査中", term: "調査中" },
+    };
+    for (const [kind, texts] of Object.entries(CANON)) {
+      expect(TSUNAMI_LABELS[kind], kind).toBe(texts.embed);
+      expect(TSUNAMI_TERMS[kind], kind).toBe(texts.term);
+      expect(tsunamiKindLabel(kind), kind).toBe(texts.embed);
+      expect(tsunamiKindTerm(kind), kind).toBe(texts.term);
+    }
+  });
+  it("keeps NonEffective distinct from None, as the bot canon does", () => {
+    // 📌 NonEffective は「若干の海面変動はあるが被害の心配なし」
+    // で、旧 bosai は None と統合していたが、正典 (Bot) は区別
+    // する (判断記録 #14)
+    expect(TSUNAMI_LABELS["NonEffective"]).not.toBe(TSUNAMI_LABELS["None"]);
+  });
+  it("reads a foreign Unknown as no information, never as under investigation", () => {
+    expect(tsunamiKindLabel("Unknown", true)).toBe("情報なし");
+    expect(tsunamiKindTerm("Unknown", true)).toBe("情報なし");
+    expect(tsunamiKindLabel("Unknown", false)).toBe("調査中");
+  });
+  it("falls back to the Unknown wording for out-of-table values", () => {
+    expect(tsunamiKindLabel("SomethingNew")).toBe("調査中");
+    expect(tsunamiKindTerm("SomethingNew")).toBe("調査中");
+    expect(tsunamiKindTerm(null)).toBeNull();
+    expect(tsunamiKindTerm(undefined)).toBeNull();
   });
 });
 
 describe("GRADE_LABELS", () => {
   it("covers every tsunami grade the hub can emit", () => {
-    // 📌 A.A.S の津波電文グレードの全集合 (判断記録 #9 の語彙)。
-    // 区域レベルの Forecast が欠けると、津波予報のみの発表で区域表
-    // の種別欄に生の英語 "Forecast" が出る (判断記録 #11)。
+    // 📌 A.A.S の津波電文グレードの語彙は 5 値で閉じている
+    // (判断記録 #14)。ラベルを持つのは 4 値で、区域レベルの
+    // Forecast が欠けると、津波予報のみの発表で区域表の種別欄に
+    // 生の英語 "Forecast" が出る (判断記録 #11)。残る "Unknown"
+    // はラベルを持たず、tsunamiDisplayGrade が区域から導出する
     const HUB_TSUNAMI_GRADES = ["MajorWarning", "Warning", "Watch", "Forecast"];
     for (const grade of HUB_TSUNAMI_GRADES) {
       expect(GRADE_LABELS[grade], grade).toBeTruthy();
     }
+    expect(GRADE_LABELS["Unknown"]).toBeUndefined();
   });
   it("labels Forecast as 津波予報", () => {
     expect(GRADE_LABELS["Forecast"]).toBe("津波予報");

@@ -29,7 +29,7 @@ import {
   GRADE_LABELS,
   REFRESH_MS,
   TSUNAMI_CANCEL_BANNER_WINDOW_MS,
-  TSUNAMI_LABELS,
+  tsunamiKindLabel,
   WMO_EMOJI,
   WMO_WEATHER,
   depthLabel,
@@ -340,7 +340,7 @@ export default function Dashboard() {
               {latest.magnitude !== null ? `M${latest.magnitude}` : ""} 深さ{depthLabel(latest.depthKm)}
             </p>
             <p className="muted">
-              {TSUNAMI_LABELS[latest.tsunamiKind] ?? ""}
+              {tsunamiKindLabel(latest.tsunamiKind, latest.foreign)}
               {latest.maxPoint ? ` ／ 最大震度観測: ${latest.maxPoint.addr}（震度${scaleLabel(latest.maxPoint.scale)}）ほか${latest.maxPoint.count}地点` : ""}
             </p>
             {places.length > 0 ? (

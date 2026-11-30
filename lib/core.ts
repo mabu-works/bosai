@@ -52,25 +52,57 @@ export const SCALE_COLORS: { min: number; color: string; cls: string }[] = [
   { min: 10, color: "#54687f", cls: "scale-1" },
 ];
 
-// 🌊 津波の見通し (A.A.S の tsunamiKind) → 表示文。ハブの変換器が
-// 出し得る全値 (None / Checking / NonEffective / Forecast /
-// Advisory / Warning / Unknown) を欠かさず収録すること。欠けた値は
-// 詳細ページ・ダッシュボード・レポート地図で津波の行が無言で
-// 消える (判断記録 #9)
+// 🌊 津波の見通し (A.A.S の tsunamiKind) → 表示文。文言の正は
+// Aegis Bot の TSUNAMI_KIND_TEXTS (aegis-bot src/scale.ts) で、
+// Aegis 系全体統一・段階 1 (判断記録 #14) で Bot 文言へ統一した。
+// ハブの語彙は閉じており (tsunamiKind 7 値)、全値を欠かさず収録
+// すること。欠けた値は詳細ページ・ダッシュボードで津波の行が
+// 無言で消える (判断記録 #9)。ページ側は文の形 (embed)、地図
+// パネルは短い正規語 (term) と、Bot と同じ 2 形を使い分ける
 export const TSUNAMI_LABELS: Record<string, string> = {
-  None: "津波の心配なし",
-  NonEffective: "津波の心配なし",
-  Forecast: "若干の海面変動の可能性あり",
-  Advisory: "津波注意報レベル",
-  Warning: "津波警報レベル",
-  Checking: "津波の有無は調査中",
-  Unknown: "津波の有無は確認中",
+  None: "津波の心配はありません",
+  NonEffective: "若干の海面変動が予想されますが、津波被害の心配はありません",
+  Forecast: "若干の海面変動の可能性があります",
+  Advisory: "津波注意報が発表されています",
+  Warning: "津波警報が発表されています",
+  Checking: "調査中",
+  Unknown: "調査中",
 };
-// 🌊 津波電文のグレード (A.A.S の grade) → 表示文。ハブが出し得る
-// 全値 (MajorWarning / Warning / Watch / Forecast) を欠かさず収録
-// すること。欠けた値は区域表などで生の英語が表示される (判断記録
+
+// 🌊 津波の見通しの短い正規語 (地図パネル用、Bot の term と同一)
+export const TSUNAMI_TERMS: Record<string, string> = {
+  None: "心配なし",
+  NonEffective: "若干の海面変動（心配なし）",
+  Forecast: "若干の海面変動",
+  Advisory: "津波注意報",
+  Warning: "津波警報",
+  Checking: "調査中",
+  Unknown: "調査中",
+};
+
+// 🌊 津波の見通しの表示文 (ページ側)。国外イベントの "Unknown" は
+// 「情報が無い」の意味 (津波情報を含まないデータセット由来) の
+// ため Bot と同じく「情報なし」へ振り替える。表に無い値は生の
+// 内部値を出さず "Unknown" の文へ倒す
+export function tsunamiKindLabel(kind: string | null | undefined, foreign = false): string {
+  if (foreign && kind === "Unknown") return "情報なし";
+  return TSUNAMI_LABELS[kind ?? ""] ?? TSUNAMI_LABELS["Unknown"];
+}
+
+// 🌊 津波の見通しの短い正規語 (地図パネル側)。値が無ければ null
+// (パネルは行自体を出さない)。振替・フォールバックは文の形と同一
+export function tsunamiKindTerm(kind: string | null | undefined, foreign = false): string | null {
+  if (!kind) return null;
+  if (foreign && kind === "Unknown") return "情報なし";
+  return TSUNAMI_TERMS[kind] ?? TSUNAMI_TERMS["Unknown"];
+}
+// 🌊 津波電文のグレード (A.A.S の grade) → 表示文。ハブの grade
+// 語彙は 5 値 (MajorWarning / Warning / Watch / Forecast /
+// Unknown) で閉じており、ラベルを持つ 4 値を欠かさず収録する
+// こと。欠けた値は区域表などで生の英語が表示される (判断記録
 // #11)。イベントレベルの "Unknown" はラベルを持たず、表示種別は
-// tsunamiDisplayGrade で区域から導出する。
+// tsunamiDisplayGrade で区域から導出する。文言は Bot の区域
+// グレード表と同一 (判断記録 #14)
 export const GRADE_LABELS: Record<string, string> = { MajorWarning: "大津波警報", Warning: "津波警報", Watch: "津波注意報", Forecast: "津波予報" };
 export const GRADE_RANK: Record<string, number> = { MajorWarning: 3, Warning: 2, Watch: 1, Forecast: 0 };
 

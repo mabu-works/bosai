@@ -227,7 +227,9 @@ describe("mergeQuakeRecords", () => {
     const merged = mergeQuakeRecords([first, followUp]);
     expect(merged).toHaveLength(1);
     expect(merged[0].tsunamiKind).toBe("NonEffective");
-    expect(TSUNAMI_LABELS[merged[0].tsunamiKind]).toBe("津波の心配なし");
+    expect(TSUNAMI_LABELS[merged[0].tsunamiKind]).toBe(
+      "若干の海面変動が予想されますが、津波被害の心配はありません"
+    );
   });
 });
 
