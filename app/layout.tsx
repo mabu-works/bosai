@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
 import SwRegister from "@/components/SwRegister";
+import { GENERAL_SOURCE_CREDIT } from "@/lib/attribution";
 
 export const metadata: Metadata = {
   title: { default: "bosai", template: "%s | bosai" },
@@ -44,7 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main className="site-main">{children}</main>
         <footer className="site-footer">
-          <p>出典: 気象庁・P2P地震情報｜A.A.S 編集電文</p>
+          <p>{GENERAL_SOURCE_CREDIT}</p>
           <p>地図: 国土地理院 / 天気予報: Open-Meteo</p>
         </footer>
         <SwRegister />

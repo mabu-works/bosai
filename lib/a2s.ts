@@ -55,6 +55,10 @@ export interface QuakeRecord {
   lon: number | null;
   points: QuakePoint[];
   source: string;
+  // 📡 The A.A.S routes that contributed this event (upstream
+  // sources[]), carried for per-event attribution
+  // (lib/attribution.ts). Falls back to the single route.
+  sources: string[];
 }
 
 export interface MaxObserved {
@@ -83,6 +87,9 @@ export interface MergedQuake {
   lon: number | null;
   points: QuakePoint[];
   maxPoint: MaxObserved | null;
+  // 📡 Union of the contributing A.A.S routes across the merged
+  // reports, for per-event attribution (lib/attribution.ts).
+  sources: string[];
 }
 
 export interface EewArea {
@@ -305,6 +312,13 @@ export function a2sQuakeToRecord(ev: unknown): QuakeRecord | null {
     lon: lon !== null && lon >= -180 && lon <= 180 ? lon : null,
     points,
     source: "a2s",
+    // 📡 Contributing routes for attribution: the upstream
+    // sources[] when present, else the single source route.
+    sources: Array.isArray(ev.sources)
+      ? ev.sources.map((s) => String(s)).filter(Boolean)
+      : typeof ev.source === "string" && ev.source
+        ? [ev.source]
+        : [],
   };
 }
 
@@ -366,6 +380,8 @@ export function mergeQuakeGroup(records: QuakeRecord[]): MergedQuake {
     lon: pick((r) => r.lon),
     points,
     maxPoint: maxObservedPoint(points),
+    // 📡 Union of contributing routes (first-seen order).
+    sources: [...new Set(records.flatMap((r) => r.sources ?? []))],
   };
 }
 
@@ -822,13 +838,8 @@ export function stopA2sStream(): void {
 // ==========================================
 // 🏷️ Source credit
 // ==========================================
-// 🏷️ Per the A2S API.md §6 handling of edited telegrams, displays derived
-// from A2S events carry the source (JMA / P2P) plus "｜A.A.S 編集電文",
-// matching the Aegis Discord bot's footer format.
-export const EVENT_SOURCE_CREDIT = "出典: 気象庁・P2P地震情報｜A.A.S 編集電文";
-export function eventSourceLine(variant?: string): string {
-  if (variant === "quakes") {
-    return "地震情報: A.A.S（Aegis Alert System）から取得（出典: 気象庁・P2P地震情報｜A.A.S 編集電文）";
-  }
-  return "地震・津波・EEW・警報: A.A.S（Aegis Alert System）から取得（出典: 気象庁・P2P地震情報｜A.A.S 編集電文）";
-}
+// 🏷️ Attribution is per-event and lives in lib/attribution.ts
+// (the Aegis bot's source-aware model, adopted in the family
+// unification stage 2). The former static credit that named
+// 気象庁・P2P地震情報 for every event — including foreign
+// quakes contributed by EMSC / BMKG — was removed with it.
