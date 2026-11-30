@@ -12,6 +12,7 @@
    Geometry lives in lib/map-geo.ts, data resolution in lib/map-data.ts. */
 
 import type { EewValue, MergedQuake, TsunamiValue } from "./a2s";
+import { quakeMapCredit } from "./attribution";
 import { coordLabel, depthLabel, GRADE_RANK, parseJstTime, strongestTsunamiArea, tsunamiKindTerm, tsunamiDisplayGrade, tsunamiGradeLabel } from "./core";
 import { regionLabel } from "./regions";
 import { eewCoreName, type EewFill, type MultiPolygon, type PlotPoint, type TsunamiCoastArea, type TsunamiZoneArea } from "./map-data";
@@ -746,7 +747,7 @@ export async function buildIntensityMarkerCanvas(
   ctx.textBaseline = "top";
   ctx.fillText(lines[0], 24, 20);
   ctx.fillText(lines[1], 24, 52);
-  drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, 1200, 900)), 892);
+  drawMapCredit(ctx, mapCreditForSource(record ? quakeMapCredit(record) : "地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, 1200, 900)), 892);
   return canvas;
 }
 
@@ -855,7 +856,7 @@ export async function buildIntensityReportCanvas(
   // 📌 No observed points (foreign quakes) means no legend to draw.
   if (counts.size > 0) drawLegend(ctx, REPORT_PANEL_X + 18, y + 4, counts);
   await drawOverview(ctx, PANEL_OVERVIEW_RECT, usedView, hypo);
-  drawMapCredit(ctx, mapCreditForSource("地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
+  drawMapCredit(ctx, mapCreditForSource(record ? quakeMapCredit(record) : "地図: 国土地理院｜A.A.S 編集電文", tileSourceForView(usedView, REPORT_MAP_W, REPORT_H)));
   return canvas;
 }
 

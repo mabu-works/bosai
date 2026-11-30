@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
+import { quakeAttributionLine } from "@/lib/attribution";
 import { tsunamiKindLabel, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
@@ -85,6 +86,10 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
         {record.foreign && coordLabel(record.lat, record.lon) ? ` ／ ${coordLabel(record.lat, record.lon)}` : ""}
       </p>
       <p className="muted">{tsunamiKindLabel(record.tsunamiKind, record.foreign)}</p>
+      {/* 📡 Per-event attribution: the agencies that actually
+          contributed this event (foreign quakes name CWA / USGS /
+          EMSC-CSEM / BMKG), not a fixed JMA/P2P claim. */}
+      <p className="muted">{quakeAttributionLine(record)}</p>
       {record.tsunamiText ? <p>{record.tsunamiText}</p> : null}
       <CanvasSlot
         build={async () => {
