@@ -12,13 +12,16 @@
    Geometry lives in lib/map-geo.ts, data resolution in lib/map-data.ts. */
 
 import type { EewValue, MergedQuake, TsunamiValue } from "./a2s";
-import { depthLabel, GRADE_RANK, parseJstTime, strongestTsunamiArea, TSUNAMI_LABELS, tsunamiDisplayGrade, tsunamiGradeLabel } from "./core";
+import { coordLabel, depthLabel, GRADE_RANK, parseJstTime, strongestTsunamiArea, TSUNAMI_LABELS, tsunamiDisplayGrade, tsunamiGradeLabel } from "./core";
+import { regionLabel } from "./regions";
 import { eewCoreName, type EewFill, type MultiPolygon, type PlotPoint, type TsunamiCoastArea, type TsunamiZoneArea } from "./map-data";
 import type { Place } from "./places";
 import {
   chooseInsetRect,
   chooseLabelRect,
   computeMapView,
+  ellipsizeToWidth,
+  fitFontSizeToWidth,
   INSET_H,
   INSET_LABEL_OG,
   INSET_LABEL_SW,
@@ -49,6 +52,7 @@ import {
   REPORT_W,
   splitRemotePoints,
   tileJobsForView,
+  useMagnitudeHero,
   tileSourceForView,
   tileUrlFor,
   worldXToLon,
@@ -558,7 +562,10 @@ function drawPanelBase(ctx: CanvasRenderingContext2D, title: string) {
 }
 
 // 📰 One panel item (small label + large value). `y` is the item's top;
-// returns the next item's top. Overlong values are truncated with "…".
+// returns the next item's top. Overlong values shrink their font to
+// fit before resorting to an ellipsis (the bot's fitValueFontSize
+// rule); the item's layout height always follows the requested size,
+// so shrinking never shifts the items below.
 function drawPanelItem(
   ctx: CanvasRenderingContext2D,
   y: number,
@@ -574,18 +581,15 @@ function drawPanelItem(
   ctx.fillText(label, x, y);
   ctx.fillStyle = opts.color ?? "#ffffff";
   const size = opts.size ?? 30;
-  ctx.font = `bold ${size}px ${MAP_FONT}`;
+  const maxW = REPORT_PANEL_W - 36;
+  const measure = (t: string, s: number) => {
+    ctx.font = `bold ${s}px ${MAP_FONT}`;
+    return ctx.measureText(t).width;
+  };
   let text = String(value ?? "");
-  while (size > 13 && ctx.measureText(text).width > REPORT_PANEL_W - 36) {
-    // 📌 Long hypocentre names are shortened from the tail to fit.
-    text = text.slice(0, -2);
-    if (text.length <= 1) break;
-    ctx.font = `bold ${size}px ${MAP_FONT}`;
-    if (ctx.measureText(text + "…").width <= REPORT_PANEL_W - 36) {
-      text += "…";
-      break;
-    }
-  }
+  const drawSize = fitFontSizeToWidth(measure, text, size, maxW);
+  if (measure(text, drawSize) > maxW) text = ellipsizeToWidth(measure, text, drawSize, maxW);
+  ctx.font = `bold ${drawSize}px ${MAP_FONT}`;
   ctx.fillText(text, x, y + 17);
   if (opts.note) {
     ctx.fillStyle = "#b0bec5";
@@ -726,7 +730,10 @@ export async function buildIntensityMarkerCanvas(
   const hypoText = record?.hypocenter && record.hypocenter !== "不明" ? `${record.hypocenter}の地震` : "地震発生";
   const lines = [
     `震度速報 ${timeText} ${hypoText}`.trim(),
-    `最大震度 ${mapScaleLabel(record?.maxScale ?? 0)}`,
+    // 📌 Observation-less foreign quakes have no maximum intensity to
+    // name; the banner carries the magnitude instead of 「最大震度
+    // 不明」 (same rule as the report panel's hero).
+    useMagnitudeHero(record) ? `規模 M${record!.magnitude}` : `最大震度 ${mapScaleLabel(record?.maxScale ?? 0)}`,
   ];
   ctx.font = `bold 21px ${MAP_FONT}`;
   const textW = Math.max(...lines.map((l) => ctx.measureText(l).width));
@@ -809,17 +816,33 @@ export async function buildIntensityReportCanvas(
     ? `${dt.getMonth() + 1}月${dt.getDate()}日 ${String(dt.getHours()).padStart(2, "0")}時${String(dt.getMinutes()).padStart(2, "0")}分ごろ`
     : "―";
   let y = 56;
-  y = drawPanelItem(ctx, y, "最大震度", mapScaleLabel(record?.maxScale ?? 0), { color: mapScaleColor(record?.maxScale ?? 0), size: 44 });
+  // 📌 Observation-less foreign quakes (maxScale -1) get the bot's
+  // panel rule: the magnitude is the hero, the duplicate magnitude
+  // item is dropped, and a region + coordinates item replaces the
+  // meaningless intensity hero. Every other event keeps the exact
+  // item sequence it had before.
+  const magHero = useMagnitudeHero(record);
+  if (magHero) {
+    y = drawPanelItem(ctx, y, "規模", `M${record!.magnitude}`, { size: 44 });
+  } else {
+    y = drawPanelItem(ctx, y, "最大震度", mapScaleLabel(record?.maxScale ?? 0), { color: mapScaleColor(record?.maxScale ?? 0), size: 44 });
+  }
   y = drawPanelItem(ctx, y, "発生時刻", timeText, { size: 22 });
   y = drawPanelItem(ctx, y, "震源", record?.hypocenter ?? "―", { size: 24 });
-  y = drawPanelItem(
-    ctx,
-    y,
-    "規模・マグニチュード",
-    record?.magnitude !== null && record?.magnitude !== undefined ? `M${record.magnitude}` : "―",
-    { size: 24 }
-  );
+  if (!magHero) {
+    y = drawPanelItem(
+      ctx,
+      y,
+      "規模・マグニチュード",
+      record?.magnitude !== null && record?.magnitude !== undefined ? `M${record.magnitude}` : "―",
+      { size: 24 }
+    );
+  }
   y = drawPanelItem(ctx, y, "深さ", depthLabel(record?.depthKm ?? null), { size: 24 });
+  if (magHero) {
+    const coords = coordLabel(record?.lat, record?.lon);
+    y = drawPanelItem(ctx, y, "地域", regionLabel(record?.lat, record?.lon), { size: 24, note: coords || undefined });
+  }
   const tsunamiText = TSUNAMI_LABELS[record?.tsunamiKind ?? "Unknown"] ?? "―";
   y = drawPanelItem(ctx, y, "津波", tsunamiText, {
     size: 24,
@@ -1146,7 +1169,18 @@ export async function buildEewReportCanvas(eew: EewValue, headline: string): Pro
 // ==========================================
 // 🌊 Tsunami maps (browser ports of buildTsunamiMap / buildTsunamiReport)
 // ==========================================
-export const TSUNAMI_GRADE_COLORS: Record<string, string> = { MajorWarning: "#c2185b", Warning: "#e53935", Watch: "#fdd835" };
+// 🎨 Grade colours. Forecast （津波予報） is a caution level below
+// 津波注意報， so it takes a desaturated steel blue-grey (#78909c):
+// calmer than the saturated warning hues and distinct from the
+// ungraded fallback blue (#1e88e5) the coastlines fell back to
+// before, while staying visible over the pale map and readable as
+// the panel hero on the dark panel (判断記録 #13).
+export const TSUNAMI_GRADE_COLORS: Record<string, string> = {
+  MajorWarning: "#c2185b",
+  Warning: "#e53935",
+  Watch: "#fdd835",
+  Forecast: "#78909c",
+};
 export const TSUNAMI_GRADE_RANK: Record<string, number> = GRADE_RANK;
 
 // 📰 The tsunami panel (shared by the coastline and report images).
@@ -1184,6 +1218,7 @@ function drawTsunamiPanel(ctx: CanvasRenderingContext2D, tsunami: TsunamiValue) 
     ["MajorWarning", "大津波警報"],
     ["Warning", "津波警報"],
     ["Watch", "津波注意報"],
+    ["Forecast", "津波予報"],
   ];
   legend.forEach(([g, label], i) => {
     const ly = legendY + 24 + i * 22;
