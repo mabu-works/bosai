@@ -18,6 +18,7 @@ import {
   parseA2sConfig,
   resetA2sStore,
 } from "@/lib/a2s";
+import { TSUNAMI_LABELS } from "@/lib/core";
 
 describe("parseA2sConfig / URLs", () => {
   it("enables same-origin paths and trims trailing slashes", () => {
@@ -182,6 +183,51 @@ describe("mergeQuakeRecords", () => {
     expect(merged[0].issueTime).toBe("2026/11/30 12:33:57");
     expect(merged[0].tsunamiKind).toBe("Checking");
     expect(merged[0].tsunamiText).toBe("ＰＴＷＣでは３０日１２時１５分に津波情報を発表しています。");
+  });
+  it("shows the tsunami label line once the follow-up settles as NonEffective", () => {
+    // 📌 The same Aleutian event after the 12:54 follow-up: the hub
+    // moved tsunamiKind from "Checking" to "NonEffective". The
+    // determined value must win the merge, and the detail page's
+    // label lookup (TSUNAMI_LABELS[record.tsunamiKind] in
+    // QuakeDetail) must yield the line it renders — while
+    // NonEffective was missing from the table, that lookup came
+    // back empty and the tsunami line silently disappeared,
+    // leaving only the PTWC comment.
+    const shape = {
+      key: "551:2026/11/30 12:08:00|@51.6,177.0",
+      time: "2026/11/30 12:08:00",
+      issueType: "Foreign",
+      hypocenter: "アリューシャン列島ラット諸島",
+      magnitude: 7.5,
+      depthKm: null,
+      maxScale: -1,
+      tsunamiText: "ＰＴＷＣでは３０日１２時１５分に津波情報を発表しています。",
+      foreign: true,
+      lat: 51.6,
+      lon: 177.0,
+      points: [],
+      prefScales: [],
+    };
+    const first = a2sQuakeToRecord(
+      quakeEvent({
+        ...shape,
+        telegramId: "6b0ceea671973906912546c4",
+        announcedTime: "2026/11/30 12:33:57",
+        tsunamiKind: "Checking",
+      })
+    )!;
+    const followUp = a2sQuakeToRecord(
+      quakeEvent({
+        ...shape,
+        telegramId: "6b0ceea671973906912546c5",
+        announcedTime: "2026/11/30 12:54:00",
+        tsunamiKind: "NonEffective",
+      })
+    )!;
+    const merged = mergeQuakeRecords([first, followUp]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].tsunamiKind).toBe("NonEffective");
+    expect(TSUNAMI_LABELS[merged[0].tsunamiKind]).toBe("津波の心配なし");
   });
 });
 
