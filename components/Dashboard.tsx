@@ -71,6 +71,7 @@ import {
   maxScaleText,
   parseJmaTime14,
   parseJstTime,
+  quakeKindLabel,
   radarFreshness,
   scaleLabel,
   showScaleBadge,
@@ -494,7 +495,9 @@ export default function Dashboard() {
               {latest.magnitude !== null ? `M${latest.magnitude}` : ""} 深さ{depthLabel(latest.depthKm)}
             </p>
             <p className="muted">
-              {tsunamiKindLabel(latest.tsunamiKind, latest.foreign)}
+              {/* 🏷️ Report-kind label first (Bot canon — 共通仕様
+                  §3.3), then the tsunami outlook. */}
+              {quakeKindLabel(latest)} ／ {tsunamiKindLabel(latest.tsunamiKind, latest.foreign)}
               {latest.maxPoint ? ` ／ 最大震度観測: ${latest.maxPoint.addr}（震度${scaleLabel(latest.maxPoint.scale)}）ほか${latest.maxPoint.count}地点` : ""}
             </p>
             {places.length > 0 ? (

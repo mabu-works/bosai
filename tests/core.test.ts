@@ -7,6 +7,7 @@ import {
   TSUNAMI_TERMS,
   tsunamiKindLabel,
   tsunamiKindTerm,
+  quakeKindLabel,
   coordLabel,
   depthLabel,
   fmtTime,
@@ -175,6 +176,35 @@ describe("TSUNAMI_LABELS", () => {
     expect(tsunamiKindTerm("SomethingNew")).toBe("調査中");
     expect(tsunamiKindTerm(null)).toBeNull();
     expect(tsunamiKindTerm(undefined)).toBeNull();
+  });
+});
+
+describe("quakeKindLabel", () => {
+  it("labels foreign events as overseas quake information", () => {
+    // 📌 Bot の quakeKindLabel と同一規則 (共通仕様 §3.3): 国外は
+    // issueType によらず「国外地震情報」
+    expect(quakeKindLabel({ foreign: true, issueType: "Foreign" })).toBe("国外地震情報");
+    expect(quakeKindLabel({ foreign: true, issueType: "ScalePrompt" })).toBe("国外地震情報");
+    expect(quakeKindLabel({ foreign: true, types: ["ScalePrompt"] })).toBe("国外地震情報");
+  });
+  it("labels a prompt-only stage as an intensity flash report", () => {
+    expect(quakeKindLabel({ foreign: false, issueType: "ScalePrompt" })).toBe("震度速報");
+    expect(quakeKindLabel({ foreign: false, types: ["ScalePrompt"] })).toBe("震度速報");
+    expect(quakeKindLabel({ foreign: false, types: ["ScalePrompt", "ScalePrompt"] })).toBe("震度速報");
+  });
+  it("labels every other domestic stage as hypocentre/intensity information", () => {
+    expect(quakeKindLabel({ foreign: false, issueType: "ScaleAndDestination" })).toBe("震源・震度情報");
+    expect(quakeKindLabel({ foreign: false, issueType: "DetailScale" })).toBe("震源・震度情報");
+    expect(quakeKindLabel({ foreign: false, issueType: "Destination" })).toBe("震源・震度情報");
+    expect(quakeKindLabel({ foreign: false, issueType: "" })).toBe("震源・震度情報");
+    expect(quakeKindLabel({ foreign: false })).toBe("震源・震度情報");
+    expect(quakeKindLabel({})).toBe("震源・震度情報");
+  });
+  it("treats a merged group as its most advanced stage", () => {
+    // 📌 統合レコードでは詳細系が 1 件でも混ざれば詳細段階
+    expect(quakeKindLabel({ foreign: false, types: ["ScalePrompt", "DetailScale"] })).toBe("震源・震度情報");
+    expect(quakeKindLabel({ foreign: false, types: ["ScalePrompt", "ScaleAndDestination"] })).toBe("震源・震度情報");
+    expect(quakeKindLabel({ foreign: false, types: [] })).toBe("震源・震度情報");
   });
 });
 

@@ -99,6 +99,25 @@ export function tsunamiKindTerm(kind: string | null | undefined, foreign = false
   if (foreign && kind === "Unknown") return "情報なし";
   return TSUNAMI_TERMS[kind] ?? TSUNAMI_TERMS["Unknown"];
 }
+
+// 🏷️ 地震の報種別ラベル (Bot の quakeKindLabel と同一規則、共通仕様
+// §3.3)。国外は「国外地震情報」、国内で震度速報 (ScalePrompt) のみ
+// の段階は「震度速報」、それ以外は「震源・震度情報」。入力は単一
+// レコード (issueType) でも統合レコード (types) でもよい: 統合
+// レコードでは詳細系の電文が 1 件でも混ざれば詳細段階として扱う
+// (Bot が電文ごとに付けるラベルの「最も進んだ段階」に一致する)
+export interface QuakeKindRef {
+  foreign?: boolean;
+  issueType?: string;
+  types?: readonly string[];
+}
+
+export function quakeKindLabel(e: QuakeKindRef): string {
+  if (e.foreign) return "国外地震情報";
+  const types = e.types ?? (e.issueType ? [e.issueType] : []);
+  if (types.length > 0 && types.every((t) => t === "ScalePrompt")) return "震度速報";
+  return "震源・震度情報";
+}
 // 🌊 津波電文のグレード (A.A.S の grade) → 表示文。ハブの grade
 // 語彙は 5 値 (MajorWarning / Warning / Watch / Forecast /
 // Unknown) で閉じており、ラベルを持つ 4 値を欠かさず収録する

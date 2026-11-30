@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
 import { quakeAttributionLine } from "@/lib/attribution";
-import { tsunamiKindLabel, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
+import { quakeKindLabel, tsunamiKindLabel, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
 import CanvasSlot from "./CanvasSlot";
@@ -82,7 +82,12 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
       </p>
       <p className="muted">
         発表 {fmtDateTime(record.issueTime)}
-        {record.foreign ? " ／ 国外地震" : ""}
+        {/* 🏷️ Report-kind label (震度速報 / 震源・震度情報 /
+            国外地震情報, Bot canon — 共通仕様 §3.3). It replaces the
+            ad-hoc 「国外地震」 suffix that used to be the only kind
+            distinction on this line. */}
+        {" ／ "}
+        {quakeKindLabel(record)}
         {record.foreign && coordLabel(record.lat, record.lon) ? ` ／ ${coordLabel(record.lat, record.lon)}` : ""}
       </p>
       <p className="muted">{tsunamiKindLabel(record.tsunamiKind, record.foreign)}</p>
