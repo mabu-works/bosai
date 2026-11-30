@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
-import { TSUNAMI_LABELS, coordLabel, depthLabel, parseJstTime, fmtTime, scaleLabel } from "@/lib/core";
+import { TSUNAMI_LABELS, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
 import CanvasSlot from "./CanvasSlot";
@@ -67,9 +67,16 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
         {fmtDateTime(record.time)}ごろ {record.hypocenter}の地震
       </h1>
       <p className="quake-summary">
-        <ScaleBadge scale={record.maxScale} size="lg" />{" "}
-        {record.maxScale >= 0 ? `最大震度 ${scaleLabel(record.maxScale)}` : "震度観測なし"} ／{" "}
-        {record.magnitude !== null ? `M${record.magnitude}` : "M―"} ／ 深さ{depthLabel(record.depthKm)}
+        {/* 📌 Observation-less events (maxScale < 0) get no badge: the
+            badge would read 「不明」 while the summary says
+            「震度観測なし」. The wording lives in maxScaleText. */}
+        {record.maxScale >= 0 ? (
+          <>
+            <ScaleBadge scale={record.maxScale} size="lg" />{" "}
+          </>
+        ) : null}
+        {maxScaleText(record.maxScale)} ／ {record.magnitude !== null ? `M${record.magnitude}` : "M―"} ／ 深さ
+        {depthLabel(record.depthKm)}
       </p>
       <p className="muted">
         発表 {fmtDateTime(record.issueTime)}

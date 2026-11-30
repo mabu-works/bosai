@@ -9,6 +9,7 @@ import {
   formatRound,
   formatTemp,
   haversineKm,
+  maxScaleText,
   numOrNull,
   parseJmaTime14,
   parseJstTime,
@@ -60,6 +61,18 @@ describe("scaleLabel / scaleStyle", () => {
     expect(scaleStyle(45).color).toBe(scaleStyle(45).color);
     expect(scaleStyle(47).color).toBe(scaleStyle(45).color);
     expect(scaleStyle(-1).cls).toBe("scale-unknown");
+  });
+});
+
+describe("maxScaleText", () => {
+  it("reads 最大震度 for observed events", () => {
+    expect(maxScaleText(45)).toBe("最大震度 5弱");
+    expect(maxScaleText(10)).toBe("最大震度 1");
+  });
+  it("reads 震度観測なし for observation-less events (foreign maxScale -1), never 最大震度 不明", () => {
+    // 📌 The detail headline omits the badge for these events, so this
+    // wording is the only max-intensity statement on the page.
+    expect(maxScaleText(-1)).toBe("震度観測なし");
   });
 });
 

@@ -2,9 +2,11 @@
 
 /* bosai — CanvasSlot: run an async canvas builder and place the result.
    The builder may be slow (tile fetches), so the slot shows a loading
-   message meanwhile and clears the host when the builder yields null. */
+   message meanwhile. When the builder yields null (or fails) there is
+   nothing to show, so the slot omits itself entirely — no lingering
+   loading text and no empty block. */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export default function CanvasSlot({
   build,
@@ -14,6 +16,7 @@ export default function CanvasSlot({
   caption?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [omitted, setOmitted] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const host = ref.current;
@@ -26,21 +29,25 @@ export default function CanvasSlot({
     }
     build()
       .then((canvas) => {
-        if (cancelled || !ref.current) return;
-        ref.current.innerHTML = "";
-        if (canvas) {
-          canvas.className = "map-canvas";
-          ref.current.appendChild(canvas);
+        if (cancelled) return;
+        if (!canvas) {
+          setOmitted(true);
+          return;
         }
+        if (!ref.current) return;
+        ref.current.innerHTML = "";
+        canvas.className = "map-canvas";
+        ref.current.appendChild(canvas);
       })
       .catch(() => {
-        if (!cancelled && ref.current) ref.current.innerHTML = "";
+        if (!cancelled) setOmitted(true);
       });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  if (omitted) return null;
   return (
     <div>
       <div ref={ref} />
