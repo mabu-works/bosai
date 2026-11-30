@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
-import { depthLabel, fmtTime, maxScaleText, parseJstTime, showScaleBadge } from "@/lib/core";
+import { depthLabel, fmtTime, maxScaleText, parseJstTime, quakeKindLabel, showScaleBadge } from "@/lib/core";
 import ScaleBadge from "./ScaleBadge";
 
 function fmtDateTime(s: string): string {
@@ -35,6 +35,7 @@ export default function QuakesList() {
         <tr>
           <th>発生時刻</th>
           <th>震源</th>
+          <th>種別</th>
           <th>規模</th>
           <th>深さ</th>
           <th>最大震度</th>
@@ -47,6 +48,8 @@ export default function QuakesList() {
               <Link href={`/quake?id=${encodeURIComponent(q.id)}`}>{fmtDateTime(q.time)}</Link>
             </td>
             <td>{q.hypocenter}</td>
+            {/* 🏷️ Report-kind label (Bot canon — 共通仕様 §3.3). */}
+            <td>{quakeKindLabel(q)}</td>
             <td>{q.magnitude !== null ? `M${q.magnitude}` : "―"}</td>
             <td>{depthLabel(q.depthKm)}</td>
             <td>
