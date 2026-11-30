@@ -37,10 +37,14 @@ import {
   fmtTime,
   formatRound,
   formatTemp,
+  maxScaleText,
   parseJmaTime14,
   parseJstTime,
   radarFreshness,
   scaleLabel,
+  showScaleBadge,
+  tsunamiGradeLabel,
+  warningsAreStale,
 } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildEewFillCanvas, buildIntensityMarkerCanvas, buildIntensityReportCanvas, buildTsunamiCoastCanvas } from "@/lib/map-render";
@@ -53,7 +57,7 @@ import {
   savePlaces,
   type Place,
 } from "@/lib/places";
-import { DEFAULT_WEATHER_POINT, drawRadar, fetchForecast, fetchNowcastTargets, type Forecast } from "@/lib/weather";
+import { DEFAULT_WEATHER_POINT, drawRadar, fetchForecastSafe, fetchNowcastTargets, type Forecast } from "@/lib/weather";
 import CanvasSlot from "./CanvasSlot";
 import ScaleBadge from "./ScaleBadge";
 
@@ -94,6 +98,8 @@ export default function Dashboard() {
   const [placeMsg, setPlaceMsg] = useState("");
   const [weatherPoint, setWeatherPoint] = useState<WeatherPoint>(DEFAULT_WEATHER_POINT);
   const [forecast, setForecast] = useState<Forecast | null>(null);
+  const [weatherError, setWeatherError] = useState(false);
+  const [weatherRetry, setWeatherRetry] = useState(0);
   const [radarText, setRadarText] = useState("");
   const radarRef = useRef<HTMLCanvasElement>(null);
 
@@ -121,17 +127,22 @@ export default function Dashboard() {
     setPlaces(loadPlaces());
   }, []);
 
-  // 🌦️ Forecast for the selected point.
+  // 🌦️ Forecast for the selected point. fetchForecastSafe never
+  // rejects: a failed or unparsable fetch resolves to null and lands
+  // in the error state, never in an endless loading message.
   useEffect(() => {
     let cancelled = false;
     setForecast(null);
-    void fetchForecast(weatherPoint.lat, weatherPoint.lon).then((f) => {
-      if (!cancelled) setForecast(f);
+    setWeatherError(false);
+    void fetchForecastSafe(weatherPoint.lat, weatherPoint.lon).then((f) => {
+      if (cancelled) return;
+      if (f) setForecast(f);
+      else setWeatherError(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [weatherPoint]);
+  }, [weatherPoint, weatherRetry]);
 
   // 🌧️ Radar for the selected point.
   useEffect(() => {
@@ -139,12 +150,16 @@ export default function Dashboard() {
     const canvas = radarRef.current;
     if (!canvas) return;
     void (async () => {
-      const target = await fetchNowcastTargets();
-      if (cancelled) return;
-      await drawRadar(canvas, weatherPoint.lat, weatherPoint.lon, target);
-      if (cancelled) return;
-      const fresh = radarFreshness(target ? parseJmaTime14(target.validtime) : null);
-      setRadarText(fresh.text);
+      try {
+        const target = await fetchNowcastTargets();
+        if (cancelled) return;
+        await drawRadar(canvas, weatherPoint.lat, weatherPoint.lon, target);
+        if (cancelled) return;
+        const fresh = radarFreshness(target ? parseJmaTime14(target.validtime) : null);
+        setRadarText(fresh.text);
+      } catch {
+        if (!cancelled) setRadarText("レーダー情報を取得できませんでした");
+      }
     })();
     return () => {
       cancelled = true;
@@ -194,6 +209,9 @@ export default function Dashboard() {
   const quakes = mergedQuakeList(10);
   const latest = quakes[0] ?? null;
   const warnings = activeWarnings();
+  // ⚠️ Freshness guard: frozen pre-migration warning data must not
+  // be presented as current (判断記録 #12).
+  const warningsStale = warningsAreStale(warnings, nowMs);
   const typhoons = activeTyphoons();
 
   // 🚨 EEW banner window: within 10 minutes of issue (60s future skew).
@@ -267,7 +285,7 @@ export default function Dashboard() {
       {tsunami && !tsunami.cancelled ? (
         <section className="banner banner-tsunami" aria-live="polite">
           <div className="banner-head">
-            <strong>{GRADE_LABELS[tsunami.grade] ?? "津波情報"}</strong>
+            <strong>{tsunamiGradeLabel(tsunami.grade, tsunami.areas) ?? "津波情報"}</strong>
             <span>{fmtDateTime(tsunami.time)}発表</span>
           </div>
           <table className="data-table">
@@ -285,7 +303,7 @@ export default function Dashboard() {
                 .map((a) => (
                   <tr key={a.name}>
                     <td>{a.name}</td>
-                    <td>{GRADE_LABELS[a.grade] ?? a.grade}</td>
+                    <td>{GRADE_LABELS[a.grade] ?? "―"}</td>
                     <td>{a.maxHeight ?? "―"}</td>
                     <td>{a.arrival ?? "―"}</td>
                   </tr>
@@ -310,7 +328,15 @@ export default function Dashboard() {
         {latest ? (
           <>
             <p className="quake-summary">
-              <ScaleBadge scale={latest.maxScale} size="lg" /> {fmtDateTime(latest.time)}ごろ {latest.hypocenter}{" "}
+              {/* 📌 Observation-less events (maxScale < 0) get no badge —
+                  the 「震度観測なし」 wording stands in its place
+                  (showScaleBadge / maxScaleText, 判断記録 #10). */}
+              {showScaleBadge(latest.maxScale) ? (
+                <ScaleBadge scale={latest.maxScale} size="lg" />
+              ) : (
+                maxScaleText(latest.maxScale)
+              )}{" "}
+              {fmtDateTime(latest.time)}ごろ {latest.hypocenter}{" "}
               {latest.magnitude !== null ? `M${latest.magnitude}` : ""} 深さ{depthLabel(latest.depthKm)}
             </p>
             <p className="muted">
@@ -350,7 +376,8 @@ export default function Dashboard() {
               {quakes.slice(1, 6).map((q) => (
                 <li key={q.id}>
                   <Link href={`/quake?id=${encodeURIComponent(q.id)}`}>
-                    <ScaleBadge scale={q.maxScale} size="sm" /> {fmtDateTime(q.time)} {q.hypocenter}
+                    {showScaleBadge(q.maxScale) ? <ScaleBadge scale={q.maxScale} size="sm" /> : maxScaleText(q.maxScale)}{" "}
+                    {fmtDateTime(q.time)} {q.hypocenter}
                     {q.magnitude !== null ? ` M${q.magnitude}` : ""}
                   </Link>
                 </li>
@@ -455,6 +482,13 @@ export default function Dashboard() {
             </table>
             <p className="muted">{FORECAST_MODEL_NOTE}</p>
           </>
+        ) : weatherError ? (
+          <p className="muted">
+            天気を取得できませんでした。{" "}
+            <button type="button" onClick={() => setWeatherRetry((n) => n + 1)}>
+              再試行
+            </button>
+          </p>
         ) : (
           <p className="muted">天気を取得しています…</p>
         )}
@@ -469,7 +503,10 @@ export default function Dashboard() {
       {warnings.length > 0 ? (
         <section className="card">
           <h2>気象警報・注意報</h2>
-          {warnings.map((w) => (
+          {warningsStale ? (
+            <p className="muted">警報・注意報は、気象庁の新しい防災気象情報への移行作業中のため表示を停止しています</p>
+          ) : (
+            warnings.map((w) => (
             <div key={w.key} className="warning-block">
               <h3>
                 {w.prefName} {w.areaName}
@@ -483,7 +520,8 @@ export default function Dashboard() {
                 ))}
               </ul>
             </div>
-          ))}
+            ))
+          )}
         </section>
       ) : null}
 
@@ -506,7 +544,8 @@ export default function Dashboard() {
       <p className="status-line muted">
         {status?.eewDelivery ? "A.A.S: 接続中（EEW配信あり）" : "A.A.S: 接続中"}
       </p>
-      <p className="credit muted">出典: 気象庁・P2P地震情報｜A.A.S 編集電文</p>
+      {/* 📌 The 出典 line lives in the site footer (app/layout.tsx);
+          it used to be rendered here too, doubling it on this page. */}
     </div>
   );
 }

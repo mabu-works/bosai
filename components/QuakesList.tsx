@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
-import { depthLabel, fmtTime, parseJstTime } from "@/lib/core";
+import { depthLabel, fmtTime, maxScaleText, parseJstTime, showScaleBadge } from "@/lib/core";
 import ScaleBadge from "./ScaleBadge";
 
 function fmtDateTime(s: string): string {
@@ -50,7 +50,9 @@ export default function QuakesList() {
             <td>{q.magnitude !== null ? `M${q.magnitude}` : "―"}</td>
             <td>{depthLabel(q.depthKm)}</td>
             <td>
-              <ScaleBadge scale={q.maxScale} size="sm" />
+              {/* 📌 No badge for observation-less events (maxScale < 0);
+                  the cell shows 「震度観測なし」 instead (判断記録 #10). */}
+              {showScaleBadge(q.maxScale) ? <ScaleBadge scale={q.maxScale} size="sm" /> : maxScaleText(q.maxScale)}
             </td>
           </tr>
         ))}
