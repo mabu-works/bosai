@@ -66,6 +66,7 @@
 6. **依存は next / react / react-dom のみに抑える。** 旧実装の方針を継承し、テスト系（vitest / typescript 等）は devDependencies に限定した
 7. **全ファイルを新規作成し、kit や旧コードのコピーはしない。** 統一開発ワークフローの再構築手順に従った。`.githooks` は含めない
 8. **国外地震の詳細表示を国内と同じページで完結させる（2026-11-30）。** 国外電文は観測点・都道府県別震度を持たず、深さ不明・最大震度 -1・津波は "Checking" ＋コメント（PTWC 等）という形で届くため、詳細ページに発表時刻・国外地震の明示・震源座標（北緯/東経）を追加し、津波ラベル表に Checking（津波の有無は調査中）を加えてコメントも表示する。最大震度が無い場合は「震度観測なし」とする。あわせて `depthLabel` は値のみ（不明/ごく浅い/約Nkm）を返す契約に統一し、「深さ」のラベル付けは呼び出し側の責務とした（従来は不明時だけ「深さ不明」を返したため、接頭辞を付ける呼び出し側で二重表示になっていた）
+9. **津波ラベル表はハブが出し得る tsunamiKind の全値を収録する（2026-11-30）。** 判断記録 #8 の対応後、同日のアリューシャン列島 M7.5 で続報により tsunamiKind が "Checking" から "NonEffective" に進んだが、`TSUNAMI_LABELS` に NonEffective が無く、詳細ページの津波の行が無言で消えた（PTWC のコメント文のみ表示）。ハブ側の値域は変換器ごとに決まっている（P2P の domesticTsunami 原文: None / Checking / NonEffective / Forecast / Warning / Advisory、DMDSS のコメント判定: None / Checking / Forecast / Warning / Advisory / Unknown、国外ソース: None / Warning / Unknown）ため、和集合の7値をテストで列挙して収録を固定する。NonEffective は気象庁の「この地震による津波の心配はありません」が確定した状態であり、表示は None と同じ「津波の心配なし」とする。なお "Watch" / "MajorWarning" は津波電文（別種別）のグレード語彙であり地震の tsunamiKind には現れないため、本表ではなく `GRADE_LABELS` 側で扱う
 
 ## 4. 未検証事項
 
