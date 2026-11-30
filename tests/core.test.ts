@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  GRADE_LABELS,
   TSUNAMI_LABELS,
   coordLabel,
   depthLabel,
@@ -17,6 +18,11 @@ import {
   radarFreshness,
   scaleLabel,
   scaleStyle,
+  showScaleBadge,
+  strongestTsunamiArea,
+  tsunamiDisplayGrade,
+  tsunamiGradeLabel,
+  warningsAreStale,
 } from "@/lib/core";
 
 describe("parseJstTime", () => {
@@ -132,6 +138,127 @@ describe("TSUNAMI_LABELS", () => {
     // ません」が確定した状態で、None と同じ表示にする
     expect(TSUNAMI_LABELS["NonEffective"]).toBe("津波の心配なし");
     expect(TSUNAMI_LABELS["NonEffective"]).toBe(TSUNAMI_LABELS["None"]);
+  });
+});
+
+describe("GRADE_LABELS", () => {
+  it("covers every tsunami grade the hub can emit", () => {
+    // 📌 A.A.S の津波電文グレードの全集合 (判断記録 #9 の語彙)。
+    // 区域レベルの Forecast が欠けると、津波予報のみの発表で区域表
+    // の種別欄に生の英語 "Forecast" が出る (判断記録 #11)。
+    const HUB_TSUNAMI_GRADES = ["MajorWarning", "Warning", "Watch", "Forecast"];
+    for (const grade of HUB_TSUNAMI_GRADES) {
+      expect(GRADE_LABELS[grade], grade).toBeTruthy();
+    }
+  });
+  it("labels Forecast as 津波予報", () => {
+    expect(GRADE_LABELS["Forecast"]).toBe("津波予報");
+  });
+});
+
+describe("tsunamiDisplayGrade / tsunamiGradeLabel", () => {
+  const area = (grade: string, extra: Partial<{ cancelled: boolean; maxHeightValue: number | null }> = {}) => ({
+    name: "区域",
+    grade,
+    maxHeightValue: extra.maxHeightValue ?? null,
+    cancelled: extra.cancelled ?? false,
+  });
+  it("uses a known event grade as-is", () => {
+    expect(tsunamiDisplayGrade("Warning", [area("Forecast")])).toBe("Warning");
+    expect(tsunamiGradeLabel("Warning", [area("Forecast")])).toBe("津波警報");
+  });
+  it("derives 津波予報 for a forecast-only announcement (event grade Unknown)", () => {
+    // 📌 2026-11-30 13:00 の実イベント形: イベントレベルは
+    // "Unknown"、31区域すべて Forecast。
+    const areas = Array.from({ length: 31 }, () => area("Forecast", { maxHeightValue: 0.2 }));
+    expect(tsunamiDisplayGrade("Unknown", areas)).toBe("Forecast");
+    expect(tsunamiGradeLabel("Unknown", areas)).toBe("津波予報");
+  });
+  it("derives the highest-ranked area grade on mixed areas", () => {
+    const areas = [area("Forecast"), area("Watch"), area("Forecast")];
+    expect(tsunamiDisplayGrade("Unknown", areas)).toBe("Watch");
+    expect(tsunamiGradeLabel("Unknown", areas)).toBe("津波注意報");
+    expect(tsunamiDisplayGrade(undefined, areas)).toBe("Watch");
+    expect(tsunamiDisplayGrade("Garbage", areas)).toBe("Watch");
+  });
+  it("ignores cancelled areas when deriving", () => {
+    const areas = [area("Warning", { cancelled: true }), area("Forecast")];
+    expect(tsunamiDisplayGrade("Unknown", areas)).toBe("Forecast");
+  });
+  it("returns null when nothing can be derived (callers fall back to 津波情報)", () => {
+    expect(tsunamiDisplayGrade("Unknown", [])).toBeNull();
+    expect(tsunamiGradeLabel("Unknown", [])).toBeNull();
+    expect(tsunamiDisplayGrade(null, [area("Garbage")])).toBeNull();
+  });
+});
+
+describe("strongestTsunamiArea", () => {
+  const area = (name: string, grade: string, maxHeightValue: number | null, cancelled = false) => ({
+    name,
+    grade,
+    maxHeightValue,
+    cancelled,
+  });
+  it("returns the unique maximum by grade rank", () => {
+    const areas = [area("A", "Forecast", 0.2), area("B", "Watch", null), area("C", "Forecast", 0.2)];
+    expect(strongestTsunamiArea(areas)?.name).toBe("B");
+  });
+  it("breaks a grade tie by height value", () => {
+    const areas = [area("A", "Watch", 1), area("B", "Watch", 3), area("C", "Forecast", 5)];
+    expect(strongestTsunamiArea(areas)?.name).toBe("B");
+  });
+  it("returns null on a full tie instead of naming an arbitrary area", () => {
+    // 📌 2026-11-30 の津波予報: 31区域すべて Forecast / 0.2m未満。
+    // 先頭の区域を「最も強い区域」と表示していた。
+    const areas = Array.from({ length: 31 }, (_, i) => area(`区域${i}`, "Forecast", 0.2));
+    expect(strongestTsunamiArea(areas)).toBeNull();
+  });
+  it("ignores cancelled areas and handles empty input", () => {
+    expect(strongestTsunamiArea([area("A", "Warning", 5, true), area("B", "Forecast", 0.2)])?.name).toBe("B");
+    expect(strongestTsunamiArea([])).toBeNull();
+    expect(strongestTsunamiArea([area("A", "Warning", 5, true)])).toBeNull();
+  });
+});
+
+describe("showScaleBadge", () => {
+  it("hides the badge for observation-less events (maxScale < 0)", () => {
+    expect(showScaleBadge(-1)).toBe(false);
+  });
+  it("shows the badge for observed intensities", () => {
+    expect(showScaleBadge(10)).toBe(true);
+    expect(showScaleBadge(70)).toBe(true);
+    expect(showScaleBadge(0)).toBe(true);
+  });
+});
+
+describe("warningsAreStale", () => {
+  // 📌 Fixed "now": 2026-11-30 12:00 JST.
+  const NOW = new Date("2026-11-30T12:00:00+09:00").getTime();
+  const w = (reportDatetime: string | null, updatedAt: string | null = null) => ({ reportDatetime, updatedAt });
+  it("flags the frozen pre-migration snapshot as stale", () => {
+    // 📌 実データ形: reportDatetime が 2026-05-27/28 で凍結。
+    const frozen = [w("2026-05-28T04:01:00+09:00"), w("2026-05-27T18:30:00+09:00")];
+    expect(warningsAreStale(frozen, NOW)).toBe(true);
+  });
+  it("passes when the newest event is within 24 hours", () => {
+    const mixed = [w("2026-05-28T04:01:00+09:00"), w("2026-11-30T06:00:00+09:00")];
+    expect(warningsAreStale(mixed, NOW)).toBe(false);
+  });
+  it("accepts JST-format timestamps", () => {
+    expect(warningsAreStale([w("2026/11/29 13:00:00")], NOW)).toBe(false);
+    expect(warningsAreStale([w("2026/11/29 11:59:59")], NOW)).toBe(true);
+  });
+  it("treats exactly 24 hours old as fresh, older as stale", () => {
+    expect(warningsAreStale([w("2026-11-29T12:00:00+09:00")], NOW)).toBe(false);
+    expect(warningsAreStale([w("2026-11-29T11:59:59+09:00")], NOW)).toBe(true);
+  });
+  it("falls back to updatedAt when reportDatetime is unusable", () => {
+    expect(warningsAreStale([w("", "2026-11-30T02:00:00.000Z")], NOW)).toBe(false);
+    expect(warningsAreStale([w("not a date", "2026-11-20T02:00:00.000Z")], NOW)).toBe(true);
+  });
+  it("cannot vouch for data with no readable timestamp", () => {
+    expect(warningsAreStale([w("", "")], NOW)).toBe(true);
+    expect(warningsAreStale([], NOW)).toBe(false);
   });
 });
 
