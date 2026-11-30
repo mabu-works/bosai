@@ -144,6 +144,7 @@ export interface WarningValue {
   areaName: string;
   headline: string;
   reportDatetime: string;
+  updatedAt: string;
   maxSeverity: number;
   released: boolean;
   warnings: WarningItem[];
@@ -557,6 +558,7 @@ export function a2sWarningToValue(ev: unknown): WarningValue | null {
     areaName: String(ev.areaName ?? ""),
     headline: String(ev.headline ?? ""),
     reportDatetime: String(ev.reportDatetime ?? ev.time ?? ""),
+    updatedAt: String(ev.updatedAt ?? ""),
     maxSeverity: numOrNull(ev.maxSeverity) ?? 0,
     released: Boolean(ev.released),
     warnings: (Array.isArray(ev.warnings) ? (ev.warnings as Raw[]) : []).map((w) => ({

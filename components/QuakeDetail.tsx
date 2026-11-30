@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
-import { TSUNAMI_LABELS, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel } from "@/lib/core";
+import { TSUNAMI_LABELS, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
 import CanvasSlot from "./CanvasSlot";
@@ -69,8 +69,9 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
       <p className="quake-summary">
         {/* 📌 Observation-less events (maxScale < 0) get no badge: the
             badge would read 「不明」 while the summary says
-            「震度観測なし」. The wording lives in maxScaleText. */}
-        {record.maxScale >= 0 ? (
+            「震度観測なし」. The rule lives in showScaleBadge and the
+            wording in maxScaleText (shared with dashboard / list). */}
+        {showScaleBadge(record.maxScale) ? (
           <>
             <ScaleBadge scale={record.maxScale} size="lg" />{" "}
           </>
