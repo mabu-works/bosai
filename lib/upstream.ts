@@ -6,8 +6,18 @@
 
 export const UPSTREAM_BASE = "https://a2s.taildf0a89.ts.net";
 
-// 📋 Master-data datasets the proxy will relay (exactly the sets in the
+// 📋 Master-data datasets the proxy will relay (from the sets in the
 // A.A.S contract for /v1/master/<name>). Anything else is refused locally.
+// 📌 The hub serves 12 datasets; three are deliberately NOT relayed
+// (family unification stage 3, DESIGN #16): municipalities,
+// primary-areas and municipality-polygons exist to feed map fills
+// (warning primary-area fills and sediment / evacuation municipality
+// fills in the bot's report maps). bosai has no map surface for
+// those kinds — its warning / sediment / evacuation displays are
+// list renderings of event fields the hub already carries
+// (prefName / areaName / cityName / districts) — so no bosai display
+// consumes them. If a fill map is ever added for those kinds, add
+// the datasets here in the same change.
 export const MASTER_DATASETS = [
   "stations",
   "station-prefs",
