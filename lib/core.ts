@@ -66,8 +66,68 @@ export const TSUNAMI_LABELS: Record<string, string> = {
   Checking: "津波の有無は調査中",
   Unknown: "津波の有無は確認中",
 };
-export const GRADE_LABELS: Record<string, string> = { MajorWarning: "大津波警報", Warning: "津波警報", Watch: "津波注意報" };
-export const GRADE_RANK: Record<string, number> = { MajorWarning: 3, Warning: 2, Watch: 1 };
+// 🌊 津波電文のグレード (A.A.S の grade) → 表示文。ハブが出し得る
+// 全値 (MajorWarning / Warning / Watch / Forecast) を欠かさず収録
+// すること。欠けた値は区域表などで生の英語が表示される (判断記録
+// #11)。イベントレベルの "Unknown" はラベルを持たず、表示種別は
+// tsunamiDisplayGrade で区域から導出する。
+export const GRADE_LABELS: Record<string, string> = { MajorWarning: "大津波警報", Warning: "津波警報", Watch: "津波注意報", Forecast: "津波予報" };
+export const GRADE_RANK: Record<string, number> = { MajorWarning: 3, Warning: 2, Watch: 1, Forecast: 0 };
+
+// 🌊 津波の区域 (表示ヘルパーが必要とする最小形)。
+export interface TsunamiAreaRef {
+  name: string;
+  grade: string;
+  maxHeightValue?: number | null;
+  cancelled?: boolean;
+}
+
+// 🌊 イベントの表示用グレード。イベントレベルのグレードが既知なら
+// それを使い、"Unknown"・欠落・未知値のときは未解除の区域から最強
+// のグレードを導出する (ハブの規約では、津波予報のみの発表はイベ
+// ントレベルが "Unknown" で区域がすべて Forecast になる)。導出で
+// きなければ null (呼び出し側は中立な「津波情報」に落とす)。
+export function tsunamiDisplayGrade(
+  grade: string | null | undefined,
+  areas: readonly TsunamiAreaRef[]
+): string | null {
+  if (grade && GRADE_LABELS[grade]) return grade;
+  let best: string | null = null;
+  for (const a of areas) {
+    if (a.cancelled || !GRADE_LABELS[a.grade]) continue;
+    if (best === null || (GRADE_RANK[a.grade] ?? 0) > (GRADE_RANK[best] ?? 0)) best = a.grade;
+  }
+  return best;
+}
+
+// 🌊 表示用グレードのラベル (導出できなければ null)。
+export function tsunamiGradeLabel(grade: string | null | undefined, areas: readonly TsunamiAreaRef[]): string | null {
+  const g = tsunamiDisplayGrade(grade, areas);
+  return g ? GRADE_LABELS[g] : null;
+}
+
+// 🌊 最も強い区域 (グレード順位→予想高さの順で一意に決まる場合の
+// み)。同点の場合は「最も強い区域」と名指しできないため null を返
+// す (2026-11-30 の津波予報では31区域すべてが同点だった)。
+export function strongestTsunamiArea<T extends TsunamiAreaRef>(areas: readonly T[]): T | null {
+  const active = areas.filter((a) => !a.cancelled);
+  if (active.length === 0) return null;
+  const keyOf = (a: T): [number, number] => [GRADE_RANK[a.grade] ?? 0, a.maxHeightValue ?? -1];
+  let best = active[0];
+  let bestKey = keyOf(best);
+  let winners = 1;
+  for (const a of active.slice(1)) {
+    const k = keyOf(a);
+    if (k[0] > bestKey[0] || (k[0] === bestKey[0] && k[1] > bestKey[1])) {
+      best = a;
+      bestKey = k;
+      winners = 1;
+    } else if (k[0] === bestKey[0] && k[1] === bestKey[1]) {
+      winners += 1;
+    }
+  }
+  return winners === 1 ? best : null;
+}
 
 export const WMO_WEATHER: Record<number, string> = {
   0: "快晴", 1: "晴れ", 2: "一部曇り", 3: "曇り", 45: "霧", 48: "霧",
@@ -85,6 +145,39 @@ export const WMO_EMOJI: Record<number, string> = {
   80: "🌦", 81: "🌦", 82: "⛈", 85: "🌨", 86: "🌨",
   95: "⛈", 96: "⛈", 99: "⛈",
 };
+
+// ⚠️ 警報・注意報の鮮度ガード。ハブの警報データが気象庁の新シス
+// テム移行前のスナップショットで凍結している間、古い発表を「現在
+// の警報」として表示しないための判定 (判断記録 #12)。
+export const WARNING_STALE_MS = 24 * 60 * 60_000;
+
+// ⚠️ 時刻文字列をミリ秒に変換する。JST 表記 ("2026/11/30 13:00:00")
+// と ISO 8601 (オフセット付き) の両形式を受ける。
+function timeMsOf(s: string | null | undefined): number | null {
+  if (typeof s !== "string" || !s) return null;
+  const jst = parseJstTime(s);
+  if (jst) return jst.getTime();
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
+// ⚠️ 警報リストが陳腐化しているか。最新のイベント (reportDatetime、
+// 読めなければ updatedAt で代替) が WARNING_STALE_MS より古ければ
+// 陳腐化とみなす。鮮度を確認できる時刻が1件も無ければ「現在」と
+// は表示しない (陳腐化側に倒す)。空リストは対象外 (false)。
+export function warningsAreStale(
+  warnings: readonly { reportDatetime?: string | null; updatedAt?: string | null }[],
+  nowMs: number
+): boolean {
+  if (warnings.length === 0) return false;
+  let newest: number | null = null;
+  for (const w of warnings) {
+    const t = timeMsOf(w.reportDatetime) ?? timeMsOf(w.updatedAt);
+    if (t !== null && (newest === null || t > newest)) newest = t;
+  }
+  if (newest === null) return true;
+  return nowMs - newest > WARNING_STALE_MS;
+}
 
 // ==========================================
 // 🧰 Utilities
@@ -135,6 +228,13 @@ export function scaleLabel(scale: number): string {
 // badge is omitted for the same events so the two never disagree.
 export function maxScaleText(scale: number): string {
   return scale >= 0 ? `最大震度 ${scaleLabel(scale)}` : "震度観測なし";
+}
+// 🏷️ Whether a headline intensity badge is shown. Observation-less
+// events (maxScale < 0) get no badge — it would read 「不明」 next to
+// the 「震度観測なし」 summary (判断記録 #10). Single source for the
+// detail page, the dashboard cards and the quakes list.
+export function showScaleBadge(scale: number): boolean {
+  return scale >= 0;
 }
 // 🎨 Colour band for an intensity code.
 export function scaleStyle(scale: number): { min?: number; color: string; cls: string } {
