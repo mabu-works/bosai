@@ -16,6 +16,7 @@ import {
   activeHeatAlerts,
   activePowerOutages,
   activeSediments,
+  activeTelecomOutages,
   activeTyphoons,
   activeWarnings,
   currentEew,
@@ -56,6 +57,7 @@ import {
   recordRainAdvisoryItem,
   riverAdvisoryItem,
   sedimentAdvisoryItem,
+  telecomOutageItem,
   tornadoAdvisoryItem,
   volcanoAdvisoryItem,
   weatherInfoItem,
@@ -305,6 +307,9 @@ export default function Dashboard() {
   const quakeAdvisories = recentQuakeAdvisories(5);
   const weatherInfos = recentWeatherInfos(5);
   const powerOutages = activePowerOutages();
+  // 📶 Telecom outages (DESIGN #19): the active set, like power
+  // outages — a recovered delivery removes the carrier's entry.
+  const telecomOutages = activeTelecomOutages();
   // 🏔️ Sediment is one event per municipality; the dashboard
   // groups the active set by prefecture (cities joined), keeping
   // the newest headline per prefecture.
@@ -752,6 +757,7 @@ export default function Dashboard() {
       ) : null}
 
       <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} />
+      <AdvisorySection title="通信障害" items={telecomOutages.map(telecomOutageItem)} />
       <AdvisorySection title="地震関連の臨時・解説情報" items={quakeAdvisories.map(quakeAdvisoryItem)} />
       <AdvisorySection title="指定河川洪水予報" items={floods.map(floodAdvisoryItem)} />
       <AdvisorySection title="土砂災害警戒情報" items={sedimentItems} />
