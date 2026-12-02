@@ -1,5 +1,5 @@
 /* bosai — A.A.S (A2S) client.
-   Event data (all 15 kinds the hub retains) comes only from
+   Event data (all 18 kinds the hub retains) comes only from
    the A2S public API; there is deliberately no direct P2P / Wolfx
    fallback (the stats page's long-range aggregation is the one documented
    exception). The contract is defined by the aegis-alert-system repo's
@@ -37,6 +37,16 @@ export interface QuakePoint {
   scale: number;
 }
 
+// 📳 Observed long-period ground motion (LPGM, hub QuakeLgInfo from
+// VXSE62). The class is a plain integer 1–4 on its own ladder — it is
+// NOT a shindo scale code and must never go through scaleLabel.
+export interface QuakeLgValue {
+  maxLgInt: number;
+  category: number | null;
+  areas: { pref: string; name: string; maxLgInt: number }[];
+  stations: { name: string; lgInt: number }[];
+}
+
 export interface QuakeRecord {
   id: string;
   a2sKey: string;
@@ -54,6 +64,9 @@ export interface QuakeRecord {
   lat: number | null;
   lon: number | null;
   points: QuakePoint[];
+  // 📳 Observed LPGM (DMDSS route only); null when no report in the
+  // group carried it. Sticky across merges, like the hub's store.
+  lg: QuakeLgValue | null;
   source: string;
   // 📡 The A.A.S routes that contributed this event (upstream
   // sources[]), carried for per-event attribution
@@ -86,6 +99,7 @@ export interface MergedQuake {
   lat: number | null;
   lon: number | null;
   points: QuakePoint[];
+  lg: QuakeLgValue | null;
   maxPoint: MaxObserved | null;
   // 📡 Union of the contributing A.A.S routes across the merged
   // reports, for per-event attribution (lib/attribution.ts).
@@ -97,6 +111,10 @@ export interface EewArea {
   name: string;
   scale: number;
   scaleTo: number;
+  // 📳 Per-area predicted LPGM class range (plain integers 1–4,
+  // DMDSS route only); null when the route/area carries none.
+  lgFrom: number | null;
+  lgTo: number | null;
   arrival: string | null;
 }
 
@@ -115,6 +133,9 @@ export interface EewValue {
   estMagnitude: number | null;
   prefs: string[];
   areas: EewArea[];
+  // 📳 Event-wide predicted LPGM class range (plain integers 1–4,
+  // DMDSS route only); null when absent.
+  lgForecast: { from: number; to: number | null } | null;
   lat: number | null;
   lon: number | null;
   key: string;
@@ -130,11 +151,23 @@ export interface TsunamiArea {
   arrival: string | null;
 }
 
+// 🌊 One observed tsunami height (VTSE51 coastal / VTSE52 offshore),
+// merged into the forecast event by the hub via its event id.
+export interface TsunamiObservationValue {
+  station: string;
+  // 🕐 Observation time, rendered "HH:MM" like the arrival labels.
+  observedAt: string;
+  height: number | null;
+  heightLabel: string;
+  offshore: boolean;
+}
+
 export interface TsunamiValue {
   time: string;
   cancelled: boolean;
   grade: string;
   areas: TsunamiArea[];
+  observations: TsunamiObservationValue[];
   source: string;
 }
 
@@ -352,6 +385,68 @@ export interface EvacuationValue {
   source: string;
 }
 
+// ==========================================
+// 📋 Coverage expansion kinds (hub records #18)
+// ==========================================
+// 🌏 Quake-related temporary / commentary information (JMA XML
+// VYSE50/51/52/60): Nankai Trough temporary information and
+// commentary, and the Hokkaido–Sanriku later-quake advisory, unified
+// into one kind with the telegram family in `category`.
+export interface QuakeAdvisoryValue {
+  key: string;
+  category: "nankai-temporary" | "nankai-commentary" | "hokkaido-sanriku" | string;
+  // 📌 Temporary-information keyword (巨大地震警戒 / 巨大地震注意 /
+  // 調査中 / 調査終了); only VYSE50 carries one, otherwise null.
+  keyword: string | null;
+  office: string;
+  title: string;
+  headline: string;
+  text: string;
+  reportDatetime: string;
+  source: string;
+}
+
+// 🌦️ Weather information telegrams (JMA XML) other than the
+// significant-heavy-rain ones, plus early weather information. The
+// category is derived from the title by the hub's converter.
+export interface WeatherInfoValue {
+  key: string;
+  office: string;
+  title: string;
+  category: string;
+  areas: string[];
+  reportDatetime: string;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+// 🔌 Power outage information (utility-published pages), one event
+// per utility × prefecture, held as an active set like warnings.
+export interface PowerOutageMunicipalityValue {
+  name: string;
+  households: number | null;
+  householdsLabel: string;
+  lessThan: boolean;
+  districts: { name: string; households: number | null; householdsLabel: string; lessThan: boolean }[];
+}
+
+export interface PowerOutageValue {
+  key: string;
+  utilityId: string;
+  utilityName: string;
+  prefCode: string;
+  prefName: string;
+  status: "ongoing" | "recovered";
+  municipalities: PowerOutageMunicipalityValue[];
+  totalHouseholds: number | null;
+  totalHouseholdsLabel: string;
+  reportedAt: string | null;
+  transition: string | null;
+  sourceUrl: string;
+  source: string;
+}
+
 export interface A2sStatus {
   eewDelivery?: boolean;
   [name: string]: unknown;
@@ -410,6 +505,8 @@ type Raw = Record<string, unknown>;
 // (family unification stage 3; previously flood / sediment / tornado /
 // record-rain / linear-rain / volcano / heat were subscribed but
 // rejected here, and river / dam / evacuation were not subscribed).
+// The coverage expansion (DESIGN #18) added quake-advisory /
+// weather-info / power-outage on the same rule.
 export const A2S_EVENT_KINDS = [
   "quake",
   "eew",
@@ -426,6 +523,9 @@ export const A2S_EVENT_KINDS = [
   "dam",
   "heat",
   "evacuation",
+  "quake-advisory",
+  "weather-info",
+  "power-outage",
 ] as const;
 
 // 🔍 Minimal shape check per event kind; anything missing a required field
@@ -495,11 +595,51 @@ export function isA2sEvent(v: unknown): v is A2sEvent {
       typeof ev.official === "boolean"
     );
   }
+  if (ev.kind === "quake-advisory") {
+    return typeof ev.category === "string" && typeof ev.title === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "weather-info") {
+    return (
+      typeof ev.title === "string" &&
+      typeof ev.category === "string" &&
+      Array.isArray(ev.areas) &&
+      typeof ev.reportDatetime === "string"
+    );
+  }
+  if (ev.kind === "power-outage") {
+    return (
+      typeof ev.utilityName === "string" &&
+      typeof ev.prefName === "string" &&
+      Array.isArray(ev.municipalities) &&
+      (ev.status === "ongoing" || ev.status === "recovered")
+    );
+  }
   return false;
 }
 
 // 🏷️ Telegram-type priority used when merging reports of one quake.
 export const QUAKE_TYPE_RANK: Record<string, number> = { DetailScale: 4, ScaleAndDestination: 3, Foreign: 3, Destination: 2, ScalePrompt: 1 };
+
+// 📳 Parse the hub's observed-LPGM block (quake `lg`). Anything
+// without a numeric maximum class is not an LPGM report at all and
+// converts to null; malformed area/station rows are dropped, not
+// half-displayed. Classes are plain integers (1–4), never scale codes.
+export function parseQuakeLg(raw: unknown): QuakeLgValue | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Raw;
+  const maxLgInt = numOrNull(o.maxLgInt);
+  if (maxLgInt === null) return null;
+  return {
+    maxLgInt,
+    category: numOrNull(o.category),
+    areas: (Array.isArray(o.areas) ? (o.areas as Raw[]) : [])
+      .map((a) => ({ pref: String(a?.pref ?? ""), name: String(a?.name ?? ""), maxLgInt: numOrNull(a?.maxLgInt) ?? 0 }))
+      .filter((a) => a.name && a.maxLgInt > 0),
+    stations: (Array.isArray(o.stations) ? (o.stations as Raw[]) : [])
+      .map((s) => ({ name: String(s?.name ?? ""), lgInt: numOrNull(s?.lgInt) ?? 0 }))
+      .filter((s) => s.name && s.lgInt > 0),
+  };
+}
 
 // 🌋 Convert an A2S quake event into a display record. A2S points carry the
 // station name in `name`, which becomes `addr` here.
@@ -554,6 +694,7 @@ export function a2sQuakeToRecord(ev: unknown): QuakeRecord | null {
     lat: lat !== null && lat >= -90 && lat <= 90 ? lat : null,
     lon: lon !== null && lon >= -180 && lon <= 180 ? lon : null,
     points,
+    lg: parseQuakeLg(ev.lg),
     source: "a2s",
     // 📡 Contributing routes for attribution: the upstream
     // sources[] when present, else the single source route.
@@ -622,6 +763,9 @@ export function mergeQuakeGroup(records: QuakeRecord[]): MergedQuake {
     lat: pick((r) => r.lat),
     lon: pick((r) => r.lon),
     points,
+    // 📳 Sticky like the hub's store: a follow-up without the LPGM
+    // block must not erase an observation already obtained.
+    lg: pick((r) => r.lg),
     maxPoint: maxObservedPoint(points),
     // 📡 Union of contributing routes (first-seen order).
     sources: [...new Set(records.flatMap((r) => r.sources ?? []))],
@@ -710,6 +854,8 @@ export function a2sEewToValue(ev: unknown): EewValue | null {
       name: String(a?.name ?? pref),
       scale: numOrNull(a?.scale) ?? -1,
       scaleTo: numOrNull(a?.scaleTo) ?? -1,
+      lgFrom: numOrNull(a?.lgFrom),
+      lgTo: numOrNull(a?.lgTo),
       arrival: arrivalByPref.get(pref) ?? null,
     };
   });
@@ -728,6 +874,11 @@ export function a2sEewToValue(ev: unknown): EewValue | null {
   const originTime = String(ev.originTime ?? "");
   const hypocenter = String(ev.hypocenter ?? "不明");
   const cancel = Boolean(ev.cancel);
+  // 📳 Predicted LPGM (DMDSS route only): {from, to} as plain class
+  // integers; a block without a numeric `from` is not a forecast.
+  const lgRaw = (typeof ev.lgForecast === "object" && ev.lgForecast !== null ? ev.lgForecast : null) as Raw | null;
+  const lgFrom = lgRaw ? numOrNull(lgRaw.from) : null;
+  const lgForecast = lgFrom !== null ? { from: lgFrom, to: numOrNull(lgRaw?.to) } : null;
   return {
     originTime,
     issueTime: String(ev.time ?? ""),
@@ -743,6 +894,7 @@ export function a2sEewToValue(ev: unknown): EewValue | null {
     estMagnitude: mag !== null && mag >= 0 ? mag : null,
     prefs,
     areas,
+    lgForecast,
     lat: lat !== null && lat >= -90 && lat <= 90 ? lat : null,
     lon: lon !== null && lon >= -180 && lon <= 180 ? lon : null,
     key: eewIdentityKey(originTime, hypocenter, lat, lon, cancel),
@@ -808,7 +960,22 @@ export function a2sTsunamiToValue(ev: unknown): TsunamiValue | null {
       if (!a.cancelled && (GRADE_RANK[a.grade] ?? 0) > (GRADE_RANK[grade] ?? 0)) grade = a.grade;
     }
   }
-  return { time: String(ev.time ?? ""), cancelled, grade, areas, source: "a2s" };
+  // 🌊 Observations merged in by the hub (VTSE51/52): station,
+  // height label (half-width normalized like the forecast labels)
+  // and the observation time as "HH:MM".
+  const observations: TsunamiObservationValue[] = (Array.isArray(ev.observations) ? (ev.observations as Raw[]) : [])
+    .map((o) => {
+      const at = typeof o?.observedAt === "string" ? o.observedAt : "";
+      return {
+        station: String(o?.station ?? ""),
+        observedAt: at.length >= 16 ? at.slice(11, 16) : at,
+        height: numOrNull(o?.height),
+        heightLabel: typeof o?.heightLabel === "string" ? toHalfWidthLabelText(o.heightLabel) : "",
+        offshore: Boolean(o?.offshore),
+      };
+    })
+    .filter((o) => o.station);
+  return { time: String(ev.time ?? ""), cancelled, grade, areas, observations, source: "a2s" };
 }
 
 // 🌊 Merge tsunami values: the newer issue wins; ties keep the current one.
@@ -1076,6 +1243,75 @@ export function a2sEvacuationToValue(ev: unknown): EvacuationValue | null {
   };
 }
 
+// 🌏 Convert an A2S quake-advisory telegram (Nankai Trough
+// temporary / commentary, Hokkaido–Sanriku later-quake advisory).
+export function a2sQuakeAdvisoryToValue(ev: unknown): QuakeAdvisoryValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "quake-advisory") return null;
+  return {
+    key: ev.key,
+    category: String(ev.category ?? ""),
+    keyword: typeof ev.keyword === "string" && ev.keyword ? ev.keyword : null,
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌦️ Convert an A2S weather-information telegram.
+export function a2sWeatherInfoToValue(ev: unknown): WeatherInfoValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "weather-info") return null;
+  return {
+    key: ev.key,
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    category: String(ev.category ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🔌 Convert an A2S power-outage event (one per utility ×
+// prefecture). District rows are carried through; the display
+// bounds how many municipalities it lists (lib/kind-labels.ts).
+export function a2sPowerOutageToValue(ev: unknown): PowerOutageValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "power-outage") return null;
+  const district = (d: Raw) => ({
+    name: String(d?.name ?? ""),
+    households: numOrNull(d?.households),
+    householdsLabel: typeof d?.householdsLabel === "string" ? d.householdsLabel : "",
+    lessThan: Boolean(d?.lessThan),
+  });
+  return {
+    key: ev.key,
+    utilityId: String(ev.utilityId ?? ""),
+    utilityName: String(ev.utilityName ?? ""),
+    prefCode: String(ev.prefCode ?? ""),
+    prefName: String(ev.prefName ?? ""),
+    status: ev.status === "recovered" ? "recovered" : "ongoing",
+    municipalities: (Array.isArray(ev.municipalities) ? (ev.municipalities as Raw[]) : [])
+      .map((m) => ({
+        name: String(m?.name ?? ""),
+        households: numOrNull(m?.households),
+        householdsLabel: typeof m?.householdsLabel === "string" ? m.householdsLabel : "",
+        lessThan: Boolean(m?.lessThan),
+        districts: (Array.isArray(m?.districts) ? (m.districts as Raw[]) : []).map(district).filter((d) => d.name),
+      }))
+      .filter((m) => m.name),
+    totalHouseholds: numOrNull(ev.totalHouseholds),
+    totalHouseholdsLabel: typeof ev.totalHouseholdsLabel === "string" ? ev.totalHouseholdsLabel : "",
+    reportedAt: typeof ev.reportedAt === "string" && ev.reportedAt ? ev.reportedAt : null,
+    transition: typeof ev.transition === "string" && ev.transition ? ev.transition : null,
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
 // ==========================================
 // 🗃 Event store
 // ==========================================
@@ -1096,6 +1332,9 @@ const a2sRiverValues = new Map<string, RiverValue>();
 const a2sDamValues = new Map<string, DamValue>();
 const a2sHeatValues = new Map<string, HeatValue>();
 const a2sEvacuationValues = new Map<string, EvacuationValue>();
+const a2sQuakeAdvisoryValues = new Map<string, QuakeAdvisoryValue>();
+const a2sWeatherInfoValues = new Map<string, WeatherInfoValue>();
+const a2sPowerOutageValues = new Map<string, PowerOutageValue>();
 // 🏃 Municipalities whose evacuation orders were lifted (distribution-
 // only events); kept so the dashboard can show the lift briefly, the
 // way the tsunami cancellation banner is shown.
@@ -1139,6 +1378,9 @@ export function resetA2sStore(): void {
   a2sHeatValues.clear();
   a2sEvacuationValues.clear();
   a2sEvacuationLifted.clear();
+  a2sQuakeAdvisoryValues.clear();
+  a2sWeatherInfoValues.clear();
+  a2sPowerOutageValues.clear();
   a2sSeenUpdatedAt.clear();
   a2sEewValue = null;
   a2sTsunamiValue = null;
@@ -1269,6 +1511,32 @@ export function recentLiftedEvacuations(): EvacuationValue[] {
   return [...a2sEvacuationLifted.values()].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
 }
 
+// 🌏 Retained quake-advisory telegrams, newest first.
+export function recentQuakeAdvisories(limit = 10): QuakeAdvisoryValue[] {
+  return [...a2sQuakeAdvisoryValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🌦️ Retained weather-information telegrams, newest first.
+export function recentWeatherInfos(limit = 10): WeatherInfoValue[] {
+  return [...a2sWeatherInfoValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🔌 Prefectures with an ongoing outage, largest household total
+// first (unknown totals last), then by prefecture name.
+export function activePowerOutages(): PowerOutageValue[] {
+  return [...a2sPowerOutageValues.values()]
+    .filter((v) => v.status === "ongoing")
+    .sort(
+      (a, b) =>
+        (b.totalHouseholds ?? -1) - (a.totalHouseholds ?? -1) ||
+        (a.prefName < b.prefName ? -1 : a.prefName > b.prefName ? 1 : 0)
+    );
+}
+
 // 📥 Apply one event to the store. Returns "applied" (state changed),
 // "duplicate" (key + updatedAt already seen) or "invalid" (bad shape).
 export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" {
@@ -1357,6 +1625,24 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
       a2sEvacuationValues.set(ev.key, converted);
       a2sEvacuationLifted.delete(ev.key);
     }
+  } else if (ev.kind === "quake-advisory") {
+    const converted = a2sQuakeAdvisoryToValue(ev);
+    if (!converted) return "invalid";
+    a2sQuakeAdvisoryValues.set(ev.key, converted);
+    capByTime(a2sQuakeAdvisoryValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "weather-info") {
+    const converted = a2sWeatherInfoToValue(ev);
+    if (!converted) return "invalid";
+    a2sWeatherInfoValues.set(ev.key, converted);
+    capByTime(a2sWeatherInfoValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "power-outage") {
+    const converted = a2sPowerOutageToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Active-set semantics (same as warnings): the hub does not
+    // retain "recovered" events — they are distribution-only and
+    // close the prefecture's entry.
+    if (converted.status === "recovered") a2sPowerOutageValues.delete(ev.key);
+    else a2sPowerOutageValues.set(ev.key, converted);
   } else {
     return "invalid";
   }

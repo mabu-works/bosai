@@ -100,6 +100,38 @@ describe("a2sQuakeToRecord", () => {
   });
 });
 
+describe("quake observed LPGM (lg)", () => {
+  const lgBlock = {
+    maxLgInt: 3,
+    category: 2,
+    areas: [{ pref: "宮城県", name: "宮城県北部", maxLgInt: 3 }],
+    stations: [{ name: "仙台宮城野区五輪", lgInt: 3 }],
+  };
+  it("converts the lg block, dropping malformed rows", () => {
+    const rec = a2sQuakeToRecord(quakeEvent({ lg: lgBlock }))!;
+    expect(rec.lg).toEqual(lgBlock);
+    const messy = a2sQuakeToRecord(
+      quakeEvent({ lg: { maxLgInt: 2, category: null, areas: [{ pref: "x", name: "", maxLgInt: 2 }], stations: "nope" } })
+    )!;
+    expect(messy.lg).toEqual({ maxLgInt: 2, category: null, areas: [], stations: [] });
+  });
+  it("treats a missing or maximum-less lg block as no LPGM report", () => {
+    expect(a2sQuakeToRecord(quakeEvent())!.lg).toBeNull();
+    expect(a2sQuakeToRecord(quakeEvent({ lg: null }))!.lg).toBeNull();
+    expect(a2sQuakeToRecord(quakeEvent({ lg: { areas: [] } }))!.lg).toBeNull();
+  });
+  it("keeps the LPGM block sticky across merges (a later report without it does not erase it)", () => {
+    const withLg = a2sQuakeToRecord(quakeEvent({ lg: lgBlock }))!;
+    const withoutLg = a2sQuakeToRecord(
+      quakeEvent({ telegramId: "20261128070501", issueType: "DetailScale", announcedTime: "2026/11/28 07:08:00" })
+    )!;
+    const merged = mergeQuakeRecords([withLg, withoutLg]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].lg?.maxLgInt).toBe(3);
+    expect(mergeQuakeRecords([withoutLg])[0].lg).toBeNull();
+  });
+});
+
 describe("mergeQuakeRecords", () => {
   it("merges telegrams of one quake, unioning points at max scale", () => {
     const prompt = a2sQuakeToRecord(quakeEvent())!;
@@ -258,9 +290,24 @@ describe("a2sEewToValue / mergeEewValue", () => {
   it("converts areas and slices arrival times to HH:MM", () => {
     const v = a2sEewToValue(eewEvent());
     expect(v).not.toBeNull();
-    expect(v!.areas[0]).toEqual({ pref: "宮城県", name: "宮城県北部", scale: 45, scaleTo: 45, arrival: "07:06" });
+    expect(v!.areas[0]).toEqual({ pref: "宮城県", name: "宮城県北部", scale: 45, scaleTo: 45, lgFrom: null, lgTo: null, arrival: "07:06" });
     expect(v!.estScale).toBe(45);
+    expect(v!.lgForecast).toBeNull();
     expect(v!.key).not.toContain("-cancel");
+  });
+  it("carries the predicted LPGM forecast as plain class integers (not scale codes)", () => {
+    const v = a2sEewToValue(
+      eewEvent({
+        lgForecast: { from: 2, to: 3 },
+        areaScales: [{ pref: "宮城県", name: "宮城県北部", scale: 45, scaleTo: 45, lgFrom: 2, lgTo: 3 }],
+      })
+    );
+    expect(v!.lgForecast).toEqual({ from: 2, to: 3 });
+    expect(v!.areas[0].lgFrom).toBe(2);
+    expect(v!.areas[0].lgTo).toBe(3);
+    // A forecast block without a numeric `from` is not a forecast.
+    expect(a2sEewToValue(eewEvent({ lgForecast: { from: null, to: null } }))!.lgForecast).toBeNull();
+    expect(a2sEewToValue(eewEvent({ lgForecast: null }))!.lgForecast).toBeNull();
   });
   it("gives cancellations their own identity key", () => {
     const v = a2sEewToValue(eewEvent({ cancel: true }));
@@ -312,6 +359,22 @@ describe("a2sTsunamiToValue / mergeTsunamiValue", () => {
   it("keeps a valid event grade", () => {
     const v = a2sTsunamiToValue(tsunamiEvent({ grade: "Watch", areas: [{ name: "x", grade: "Warning" }] }));
     expect(v!.grade).toBe("Watch");
+  });
+  it("carries tsunami observations: station, height label, HH:MM time, offshore flag", () => {
+    const v = a2sTsunamiToValue(
+      tsunamiEvent({
+        observations: [
+          { station: "石巻", observedAt: "2026/11/28 07:35:00", height: 0.4, heightLabel: "０．４ｍ", offshore: false },
+          { station: "宮城沖GPS波浪計", observedAt: "2026/11/28 07:30:00", height: null, heightLabel: "微弱", offshore: true },
+          { station: "", observedAt: "2026/11/28 07:31:00", height: 0.1, heightLabel: "0.1m", offshore: false },
+        ],
+      })
+    );
+    expect(v!.observations).toHaveLength(2);
+    expect(v!.observations[0]).toEqual({ station: "石巻", observedAt: "07:35", height: 0.4, heightLabel: "0.4m", offshore: false });
+    expect(v!.observations[1].offshore).toBe(true);
+    expect(v!.observations[1].height).toBeNull();
+    expect(a2sTsunamiToValue(tsunamiEvent())!.observations).toEqual([]);
   });
   it("newer tsunami wins, ties keep current", () => {
     const a = a2sTsunamiToValue(tsunamiEvent())!;

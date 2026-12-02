@@ -108,6 +108,40 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
           return buildIntensityMarkerCanvas(points, record);
         }}
       />
+      {/* 📳 Observed LPGM (VXSE62 via DMDSS): the class ladder is
+          its own (plain 1–4), shown as numbers, never as shindo. */}
+      {record.lg ? (
+        <>
+          <h2>長周期地震動（最大{record.lg.maxLgInt}）</h2>
+          <p className="muted">最大長周期地震動階級: {record.lg.maxLgInt}</p>
+          {record.lg.areas.length > 0 ? (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>区域</th>
+                  <th>最大長周期地震動階級</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...record.lg.areas]
+                  .sort((a, b) => b.maxLgInt - a.maxLgInt)
+                  .map((a) => (
+                    <tr key={`${a.pref}-${a.name}`}>
+                      <td>{a.name}</td>
+                      <td>{a.maxLgInt}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          ) : null}
+          {record.lg.stations.length > 0 ? (
+            <p className="muted">
+              観測点: {record.lg.stations.slice(0, 10).map((s) => `${s.name} 階級${s.lgInt}`).join("、")}
+              {record.lg.stations.length > 10 ? ` ほか${record.lg.stations.length - 10}地点` : ""}
+            </p>
+          ) : null}
+        </>
+      ) : null}
       {prefRows.length > 0 ? (
         <>
           <h2>都道府県別の最大震度</h2>

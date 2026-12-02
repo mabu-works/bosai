@@ -13,15 +13,20 @@
 
 import type {
   DamValue,
+  EewValue,
   EvacuationValue,
   FloodValue,
   HeatValue,
   LinearRainValue,
+  PowerOutageValue,
+  QuakeAdvisoryValue,
+  QuakeLgValue,
   RecordRainValue,
   RiverValue,
   SedimentValue,
   TornadoValue,
   VolcanoValue,
+  WeatherInfoValue,
 } from "./a2s";
 import { fmtTime, parseJstTime } from "./core";
 
@@ -54,6 +59,9 @@ export const KIND_LABELS: Record<string, string> = {
   dam: "ダム情報",
   heat: "熱中症警戒アラート",
   evacuation: "避難情報",
+  "quake-advisory": "地震関連の臨時・解説情報",
+  "weather-info": "気象情報",
+  "power-outage": "停電情報",
 };
 
 // ==========================================
@@ -217,6 +225,100 @@ export function heatTargetLine(v: HeatValue): string {
 }
 
 // ==========================================
+// 📳 Long-period ground motion (LPGM)
+// ==========================================
+// 📳 The LPGM class is a plain integer 1–4 on its own ladder (hub
+// types, VXSE62 / VXSE43/45). It is never a shindo scale code: the
+// wording always spells out 長周期地震動階級 so the two ladders
+// cannot be confused on the page.
+export function lgClassLabel(lgInt: number): string {
+  return `長周期地震動階級${lgInt}`;
+}
+
+// 📳 One-line summary of an observed-LPGM block for list surfaces:
+// the maximum class plus the strongest areas, bounded like the
+// bot's district caps (top entries + ほかN区域）.
+export const QUAKE_LG_AREA_LIMIT = 5;
+export function quakeLgSummary(lg: QuakeLgValue, limit = QUAKE_LG_AREA_LIMIT): string {
+  const areas = [...lg.areas].sort((a, b) => b.maxLgInt - a.maxLgInt);
+  const shown = areas.slice(0, limit);
+  const rest = areas.length - shown.length;
+  const areaText = shown.map((a) => `${a.name} 階級${a.maxLgInt}`).join("、");
+  return `長周期地震動: 最大${lgClassLabel(lg.maxLgInt)}${areaText ? `（${areaText}${rest > 0 ? ` ほか${rest}区域` : ""}）` : ""}`;
+}
+
+// 📳 The EEW predicted-LPGM line (event-wide forecast range), or
+// null when the event carries no LPGM forecast.
+export function eewLgForecastLabel(v: Pick<EewValue, "lgForecast">): string | null {
+  if (!v.lgForecast) return null;
+  const { from, to } = v.lgForecast;
+  return to !== null && to !== from ? `予想${lgClassLabel(from)}〜${to}` : `予想${lgClassLabel(from)}`;
+}
+
+// ==========================================
+// 🌏 Quake advisory (coverage expansion, DESIGN #18)
+// ==========================================
+// 🎨 No bot embed canon exists for these kinds yet (the bot does
+// not render them), so the colours are bosai-local fixed values in
+// the same severity language: the 巨大地震警戒 keyword is the
+// strongest state and takes the alert red, other attention states
+// the warning orange, and plain commentary the telegram grey-blue.
+export function quakeAdvisoryColor(v: Pick<QuakeAdvisoryValue, "category" | "keyword">): string {
+  if (v.keyword === "巨大地震警戒") return "#d32f2f";
+  if (v.category === "nankai-commentary") return "#607d8b";
+  return "#ef6c00";
+}
+
+// 🏷️ Telegram-family names by category (hub QuakeAdvisoryCategory).
+export function quakeAdvisoryCategoryLabel(category: string): string {
+  switch (category) {
+    case "nankai-temporary":
+      return "南海トラフ地震臨時情報";
+    case "nankai-commentary":
+      return "南海トラフ地震関連解説情報";
+    case "hokkaido-sanriku":
+      return "北海道・三陸沖後発地震注意情報";
+    default:
+      return "地震関連情報";
+  }
+}
+
+// ==========================================
+// 🌦️ Weather info / 🔌 Power outage (coverage expansion)
+// ==========================================
+export const WEATHER_INFO_COLOR = "#1976d2";
+export const POWER_OUTAGE_COLOR = "#795548";
+
+// 🔄 Transition wording the hub attaches at distribution time.
+export function powerOutageTransitionLabel(transition: string | null): string {
+  switch (transition) {
+    case "occurred":
+      return "新規発生";
+    case "grew":
+      return "戸数増加";
+    case "shrank":
+      return "一部復旧";
+    case "changed":
+      return "内訳変化";
+    case "recovered":
+      return "復旧";
+    default:
+      return "";
+  }
+}
+
+// 🏙️ Municipality breakdown, bounded: the largest municipalities
+// first (unknown counts last), top entries + ほかN市区町村.
+export const POWER_OUTAGE_MUNICIPALITY_LIMIT = 8;
+export function powerOutageMunicipalityLine(v: PowerOutageValue, limit = POWER_OUTAGE_MUNICIPALITY_LIMIT): string {
+  const sorted = [...v.municipalities].sort((a, b) => (b.households ?? -1) - (a.households ?? -1));
+  const shown = sorted.slice(0, limit);
+  const rest = sorted.length - shown.length;
+  const parts = shown.map((m) => (m.householdsLabel ? `${m.name}（${m.householdsLabel}）` : m.name));
+  return `停電中の市区町村: ${parts.join("、")}${rest > 0 ? ` ほか${rest}市区町村` : ""}`;
+}
+
+// ==========================================
 // 📋 Generic advisory items
 // ==========================================
 // 📋 The uniform shape the dashboard renders for the advisory
@@ -354,6 +456,54 @@ export function damAdvisoryItem(v: DamValue): AdvisoryItem {
       `観測時刻: ${v.observedAt}`,
     ]),
     lines: ["値は速報値（未精査）です。"],
+  };
+}
+
+export function quakeAdvisoryItem(v: QuakeAdvisoryValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: quakeAdvisoryColor(v),
+    title: v.title || quakeAdvisoryCategoryLabel(v.category),
+    meta: metaLine([
+      quakeAdvisoryCategoryLabel(v.category),
+      v.keyword ? `キーワード: ${v.keyword}` : null,
+      v.office ? `発表官署: ${v.office}` : null,
+      issuedMeta(v.reportDatetime),
+    ]),
+    lines: textLines(v.headline, v.text),
+  };
+}
+
+export function weatherInfoItem(v: WeatherInfoValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: WEATHER_INFO_COLOR,
+    title: v.title || "気象情報",
+    meta: metaLine([
+      v.category ? `分類: ${v.category}` : null,
+      v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null,
+      v.office ? `発表官署: ${v.office}` : null,
+      issuedMeta(v.reportDatetime),
+    ]),
+    lines: textLines(v.headline, v.text),
+  };
+}
+
+export function powerOutageItem(v: PowerOutageValue): AdvisoryItem {
+  const transition = powerOutageTransitionLabel(v.transition);
+  const total = v.totalHouseholdsLabel
+    ? `停電戸数: ${v.totalHouseholdsLabel}`
+    : v.totalHouseholds !== null
+      ? `停電戸数: 約${v.totalHouseholds.toLocaleString("ja-JP")}軒`
+      : null;
+  const lines: string[] = [];
+  if (v.municipalities.length > 0) lines.push(powerOutageMunicipalityLine(v));
+  return {
+    key: v.key,
+    color: POWER_OUTAGE_COLOR,
+    title: `${v.utilityName} ${v.prefName}の停電${v.status === "recovered" ? "（復旧）" : ""}`,
+    meta: metaLine([total, transition ? `状況: ${transition}` : null, v.reportedAt ? `時点: ${v.reportedAt}` : null]),
+    lines,
   };
 }
 
