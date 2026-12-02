@@ -11,21 +11,27 @@ import {
   a2sFloodToValue,
   a2sHeatToValue,
   a2sLinearRainToValue,
+  a2sPowerOutageToValue,
+  a2sQuakeAdvisoryToValue,
   a2sRecordRainToValue,
   a2sRiverToValue,
   a2sSedimentToValue,
   a2sTornadoToValue,
   a2sVolcanoToValue,
+  a2sWeatherInfoToValue,
   activeEvacuations,
   activeFloods,
   activeHeatAlerts,
+  activePowerOutages,
   activeSediments,
   applyA2sEvent,
   dischargingDams,
   isA2sEvent,
   parseA2sConfig,
   recentLiftedEvacuations,
+  recentQuakeAdvisories,
   recentVolcanoes,
+  recentWeatherInfos,
   refreshA2sWaterEvents,
   resetA2sStore,
   riverAlerts,
@@ -33,6 +39,7 @@ import {
 import {
   KIND_LABELS,
   damColor,
+  eewLgForecastLabel,
   evacuationColor,
   evacuationDistrictLines,
   evacuationLevelLabel,
@@ -41,10 +48,18 @@ import {
   floodAdvisoryItem,
   floodColor,
   heatColor,
+  powerOutageItem,
+  powerOutageMunicipalityLine,
+  powerOutageTransitionLabel,
+  quakeAdvisoryCategoryLabel,
+  quakeAdvisoryColor,
+  quakeAdvisoryItem,
+  quakeLgSummary,
   rainfallTypeLabel,
   riverColor,
   riverThresholdLine,
   volcanoColor,
+  weatherInfoItem,
 } from "@/lib/kind-labels";
 
 // ==========================================
@@ -70,6 +85,12 @@ const fixtures: Record<string, Record<string, unknown>> = {
     lon: 140.1,
     points: [{ pref: "千葉県", name: "千葉市中央区千葉港", isArea: false, scale: 40 }],
     prefScales: [],
+    lg: {
+      maxLgInt: 2,
+      category: 1,
+      areas: [{ pref: "千葉県", name: "千葉県北西部", maxLgInt: 2 }],
+      stations: [{ name: "千葉市中央区千葉港", lgInt: 2 }],
+    },
   },
   eew: {
     ...base,
@@ -82,9 +103,10 @@ const fixtures: Record<string, Record<string, unknown>> = {
     cancel: false,
     isFinal: false,
     hypocenter: "千葉県北西部",
-    areaScales: [],
+    areaScales: [{ pref: "千葉県", name: "千葉県北西部", scale: 45, scaleTo: 50, lgFrom: 2, lgTo: 3 }],
     areaArrivals: [],
     prefs: ["千葉県"],
+    lgForecast: { from: 2, to: 3 },
   },
   tsunami: {
     ...base,
@@ -94,6 +116,10 @@ const fixtures: Record<string, Record<string, unknown>> = {
     grade: "Watch",
     cancelled: false,
     areas: [{ name: "千葉県九十九里・外房", grade: "Watch", maxHeightLabel: "1m", maxHeightValue: 1, arrivalLabel: "2026/09/21 07:00:00" }],
+    observations: [
+      { station: "千葉港", observedAt: "2026/09/21 06:40:00", height: 0.5, heightLabel: "0.5m", offshore: false },
+      { station: "千葉沖GPS波浪計", observedAt: "2026/09/21 06:35:00", height: null, heightLabel: "微弱", offshore: true },
+    ],
   },
   warning: {
     ...base,
@@ -288,16 +314,62 @@ const fixtures: Record<string, Record<string, unknown>> = {
     official: true,
     sourceUrl: "https://www.bousai.pref.chiba.lg.jp/PUB_VF_Detail_Hinan?pid=x",
   },
+  "quake-advisory": {
+    ...base,
+    kind: "quake-advisory",
+    key: "quake-advisory:気象庁:2026-09-21T07:30:00+09:00",
+    category: "nankai-temporary",
+    keyword: "巨大地震注意",
+    office: "気象庁",
+    title: "南海トラフ地震臨時情報（巨大地震注意）",
+    headline: "南海トラフ地震臨時情報が発表されました",
+    text: "本文",
+    reportDatetime: "2026-09-21T07:30:00+09:00",
+    time: "2026-09-21T07:30:00+09:00",
+  },
+  "weather-info": {
+    ...base,
+    kind: "weather-info",
+    key: "weather-info:銚子地方気象台:2026-09-21T07:40:00+09:00",
+    office: "銚子地方気象台",
+    title: "大雨に関する千葉県気象情報",
+    category: "大雨",
+    areas: ["千葉県"],
+    reportDatetime: "2026-09-21T07:40:00+09:00",
+    time: "2026-09-21T07:40:00+09:00",
+    headline: "千葉県では大雨に警戒してください",
+    text: "本文",
+  },
+  "power-outage": {
+    ...base,
+    kind: "power-outage",
+    key: "power-outage:tepco-pg:12",
+    utilityId: "tepco-pg",
+    utilityName: "東京電力パワーグリッド",
+    prefCode: "12",
+    prefName: "千葉県",
+    status: "ongoing",
+    municipalities: [
+      { name: "市原市", households: 1200, householdsLabel: "約1,200軒", lessThan: false },
+      { name: "千葉市中央区", households: null, householdsLabel: "10戸未満", lessThan: true },
+    ],
+    totalHouseholds: 1240,
+    totalHouseholdsLabel: "約1,240軒",
+    reportedAt: "2026-09-21T07:45:00+09:00",
+    time: "2026-09-21T07:45:00+09:00",
+    sourceUrl: "https://example.com/teiden",
+    transition: "occurred",
+  },
 };
 
 // ==========================================
-// 🚫 No silent discard: all 15 kinds survive validation + store
+// 🚫 No silent discard: all 18 kinds survive validation + store
 // ==========================================
-describe("no silent discard (stage 3)", () => {
+describe("no silent discard (stage 3 + coverage expansion)", () => {
   beforeEach(() => resetA2sStore());
 
-  it("covers exactly the hub's 15 kinds", () => {
-    expect(A2S_EVENT_KINDS).toHaveLength(15);
+  it("covers exactly the hub's 18 kinds", () => {
+    expect(A2S_EVENT_KINDS).toHaveLength(18);
     expect(Object.keys(fixtures).sort()).toEqual([...A2S_EVENT_KINDS].sort());
   });
 
@@ -313,6 +385,9 @@ describe("no silent discard (stage 3)", () => {
     expect(isA2sEvent({ kind: "flood", key: "x" })).toBe(false);
     expect(isA2sEvent({ kind: "evacuation", key: "x", prefName: "千葉県", cityName: "市原市", districts: [] })).toBe(false); // official missing
     expect(isA2sEvent({ kind: "river", key: "x", stationCode: "1" })).toBe(false);
+    expect(isA2sEvent({ kind: "quake-advisory", key: "x", category: "nankai-temporary" })).toBe(false); // title missing
+    expect(isA2sEvent({ kind: "weather-info", key: "x", title: "t", category: "大雨" })).toBe(false); // areas/reportDatetime missing
+    expect(isA2sEvent({ kind: "power-outage", key: "x", utilityName: "u", prefName: "千葉県", municipalities: [] })).toBe(false); // status missing
     expect(isA2sEvent({ kind: "unknown-kind", key: "x" })).toBe(false);
     expect(applyA2sEvent({ kind: "flood", key: "x" })).toBe("invalid");
   });
@@ -590,5 +665,162 @@ describe("bot canon labels and colours", () => {
     expect(item.color).toBe("#ef6c00");
     expect(item.meta).toContain("対象河川: 小貝川");
     expect(item.lines.some((l) => l.includes("下館"))).toBe(true);
+  });
+});
+
+// ==========================================
+// 📋 Coverage expansion (DESIGN #18): converters
+// ==========================================
+describe("converters (coverage expansion kinds)", () => {
+  it("quake-advisory: category, keyword and telegram text carried", () => {
+    const v = a2sQuakeAdvisoryToValue(fixtures["quake-advisory"])!;
+    expect(v.category).toBe("nankai-temporary");
+    expect(v.keyword).toBe("巨大地震注意");
+    expect(v.title).toContain("南海トラフ地震臨時情報");
+    expect(a2sQuakeAdvisoryToValue(fixtures.quake)).toBeNull();
+    const noKeyword = a2sQuakeAdvisoryToValue({ ...fixtures["quake-advisory"], category: "nankai-commentary", keyword: null })!;
+    expect(noKeyword.keyword).toBeNull();
+  });
+
+  it("weather-info: category and areas carried", () => {
+    const v = a2sWeatherInfoToValue(fixtures["weather-info"])!;
+    expect(v.category).toBe("大雨");
+    expect(v.areas).toEqual(["千葉県"]);
+    expect(a2sWeatherInfoToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("power-outage: municipalities, totals, transition carried", () => {
+    const v = a2sPowerOutageToValue(fixtures["power-outage"])!;
+    expect(v.utilityName).toBe("東京電力パワーグリッド");
+    expect(v.status).toBe("ongoing");
+    expect(v.totalHouseholds).toBe(1240);
+    expect(v.totalHouseholdsLabel).toBe("約1,240軒");
+    expect(v.municipalities[0]).toMatchObject({ name: "市原市", households: 1200, lessThan: false });
+    expect(v.municipalities[1].households).toBeNull();
+    expect(v.municipalities[1].lessThan).toBe(true);
+    expect(v.transition).toBe("occurred");
+    expect(a2sPowerOutageToValue(fixtures.quake)).toBeNull();
+  });
+});
+
+// ==========================================
+// 🗃 Store semantics (coverage expansion kinds)
+// ==========================================
+describe("store semantics (coverage expansion kinds)", () => {
+  beforeEach(() => resetA2sStore());
+
+  it("quake-advisory / weather-info are retained newest-first", () => {
+    expect(applyA2sEvent(fixtures["quake-advisory"])).toBe("applied");
+    expect(applyA2sEvent(fixtures["weather-info"])).toBe("applied");
+    expect(recentQuakeAdvisories()[0].keyword).toBe("巨大地震注意");
+    expect(recentWeatherInfos()[0].category).toBe("大雨");
+    const newer = {
+      ...fixtures["weather-info"],
+      key: "weather-info:銚子地方気象台:2026-09-21T08:40:00+09:00",
+      reportDatetime: "2026-09-21T08:40:00+09:00",
+      updatedAt: "2026-09-21T01:00:00.000Z",
+    };
+    expect(applyA2sEvent(newer)).toBe("applied");
+    expect(recentWeatherInfos()).toHaveLength(2);
+    expect(recentWeatherInfos()[0].reportDatetime).toContain("08:40");
+  });
+
+  it("power-outage: ongoing is active; a recovered event closes the prefecture", () => {
+    expect(applyA2sEvent(fixtures["power-outage"])).toBe("applied");
+    expect(activePowerOutages()).toHaveLength(1);
+    expect(
+      applyA2sEvent({ ...fixtures["power-outage"], status: "recovered", municipalities: [], updatedAt: "2026-09-21T02:00:00.000Z" })
+    ).toBe("applied");
+    expect(activePowerOutages()).toHaveLength(0);
+  });
+
+  it("power-outage: active list orders by household total, unknown totals last", () => {
+    expect(applyA2sEvent(fixtures["power-outage"])).toBe("applied");
+    const bigger = {
+      ...fixtures["power-outage"],
+      key: "power-outage:tepco-pg:13",
+      prefCode: "13",
+      prefName: "東京都",
+      totalHouseholds: 5000,
+      totalHouseholdsLabel: "約5,000軒",
+      updatedAt: "2026-09-21T01:00:00.000Z",
+    };
+    expect(applyA2sEvent(bigger)).toBe("applied");
+    expect(activePowerOutages().map((v) => v.prefName)).toEqual(["東京都", "千葉県"]);
+  });
+});
+
+// ==========================================
+// 🏷️ Labels and items (coverage expansion kinds)
+// ==========================================
+describe("coverage expansion labels and items", () => {
+  it("quake-advisory category labels cover the hub's three families", () => {
+    expect(quakeAdvisoryCategoryLabel("nankai-temporary")).toBe("南海トラフ地震臨時情報");
+    expect(quakeAdvisoryCategoryLabel("nankai-commentary")).toBe("南海トラフ地震関連解説情報");
+    expect(quakeAdvisoryCategoryLabel("hokkaido-sanriku")).toBe("北海道・三陸沖後発地震注意情報");
+    expect(quakeAdvisoryCategoryLabel("something-else")).toBe("地震関連情報");
+  });
+
+  it("quake-advisory colours: 警戒 red, attention orange, commentary grey-blue", () => {
+    expect(quakeAdvisoryColor({ category: "nankai-temporary", keyword: "巨大地震警戒" })).toBe("#d32f2f");
+    expect(quakeAdvisoryColor({ category: "nankai-temporary", keyword: "巨大地震注意" })).toBe("#ef6c00");
+    expect(quakeAdvisoryColor({ category: "hokkaido-sanriku", keyword: null })).toBe("#ef6c00");
+    expect(quakeAdvisoryColor({ category: "nankai-commentary", keyword: null })).toBe("#607d8b");
+  });
+
+  it("quake-advisory item composes title, keyword meta and text lines", () => {
+    const item = quakeAdvisoryItem(a2sQuakeAdvisoryToValue(fixtures["quake-advisory"])!);
+    expect(item.title).toContain("南海トラフ地震臨時情報");
+    expect(item.meta).toContain("キーワード: 巨大地震注意");
+    expect(item.lines[0]).toContain("発表されました");
+  });
+
+  it("weather-info item composes category, areas and office", () => {
+    const item = weatherInfoItem(a2sWeatherInfoToValue(fixtures["weather-info"])!);
+    expect(item.title).toContain("大雨に関する千葉県気象情報");
+    expect(item.meta).toContain("分類: 大雨");
+    expect(item.meta).toContain("対象地域: 千葉県");
+  });
+
+  it("power-outage item shows utility, prefecture, total label and municipalities", () => {
+    const item = powerOutageItem(a2sPowerOutageToValue(fixtures["power-outage"])!);
+    expect(item.title).toBe("東京電力パワーグリッド 千葉県の停電");
+    expect(item.meta).toContain("停電戸数: 約1,240軒");
+    expect(item.meta).toContain("状況: 新規発生");
+    expect(item.lines[0]).toContain("市原市（約1,200軒）");
+    expect(item.lines[0]).toContain("千葉市中央区（10戸未満）");
+  });
+
+  it("power-outage municipality line is bounded at 8 with a ほかN市区町村 tail", () => {
+    const many = a2sPowerOutageToValue({
+      ...fixtures["power-outage"],
+      municipalities: Array.from({ length: 11 }, (_, i) => ({
+        name: `市区${i + 1}`,
+        households: 100 - i,
+        householdsLabel: `約${100 - i}軒`,
+        lessThan: false,
+      })),
+    })!;
+    const line = powerOutageMunicipalityLine(many);
+    expect(line).toContain("ほか3市区町村");
+    expect(line).not.toContain("市区9");
+    expect(powerOutageTransitionLabel("grew")).toBe("戸数増加");
+    expect(powerOutageTransitionLabel(null)).toBe("");
+  });
+
+  it("LPGM wording spells out the class ladder (never the shindo scale)", () => {
+    const summary = quakeLgSummary({
+      maxLgInt: 3,
+      category: null,
+      areas: [
+        { pref: "宮城県", name: "宮城県北部", maxLgInt: 3 },
+        { pref: "千葉県", name: "千葉県北西部", maxLgInt: 2 },
+      ],
+      stations: [],
+    });
+    expect(summary).toBe("長周期地震動: 最大長周期地震動階級3（宮城県北部 階級3、千葉県北西部 階級2）");
+    expect(eewLgForecastLabel({ lgForecast: { from: 2, to: 3 } })).toBe("予想長周期地震動階級2〜3");
+    expect(eewLgForecastLabel({ lgForecast: { from: 4, to: null } })).toBe("予想長周期地震動階級4");
+    expect(eewLgForecastLabel({ lgForecast: null })).toBeNull();
   });
 });

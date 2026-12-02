@@ -14,6 +14,7 @@ import {
   activeEvacuations,
   activeFloods,
   activeHeatAlerts,
+  activePowerOutages,
   activeSediments,
   activeTyphoons,
   activeWarnings,
@@ -24,9 +25,11 @@ import {
   mergedQuakeList,
   recentLiftedEvacuations,
   recentLinearRains,
+  recentQuakeAdvisories,
   recentRecordRains,
   recentTornadoes,
   recentVolcanoes,
+  recentWeatherInfos,
   refreshA2sEvents,
   refreshA2sWaterEvents,
   riverAlerts,
@@ -37,6 +40,7 @@ import {
 } from "@/lib/a2s";
 import {
   damAdvisoryItem,
+  eewLgForecastLabel,
   evacuationColor,
   evacuationDistrictLines,
   evacuationLevelLabel,
@@ -46,11 +50,15 @@ import {
   heatAdvisoryItem,
   issuedMeta,
   linearRainAdvisoryItem,
+  powerOutageItem,
+  quakeAdvisoryItem,
+  quakeLgSummary,
   recordRainAdvisoryItem,
   riverAdvisoryItem,
   sedimentAdvisoryItem,
   tornadoAdvisoryItem,
   volcanoAdvisoryItem,
+  weatherInfoItem,
   type AdvisoryItem,
 } from "@/lib/kind-labels";
 import {
@@ -291,6 +299,12 @@ export default function Dashboard() {
   const heatAlerts = activeHeatAlerts();
   const rivers = riverAlerts();
   const dams = dischargingDams();
+  // 📋 Coverage expansion kinds (DESIGN #18): quake advisories and
+  // weather information as recent telegram lists, outages as the
+  // active set.
+  const quakeAdvisories = recentQuakeAdvisories(5);
+  const weatherInfos = recentWeatherInfos(5);
+  const powerOutages = activePowerOutages();
   // 🏔️ Sediment is one event per municipality; the dashboard
   // groups the active set by prefecture (cities joined), keeping
   // the newest headline per prefecture.
@@ -337,6 +351,9 @@ export default function Dashboard() {
             {eew.estMagnitude !== null ? `M${eew.estMagnitude}` : ""}
             {eew.isAssumption ? "（仮定震源要素）" : ""}
           </p>
+          {/* 📳 Predicted LPGM class (plain 1–4 integer ladder, not
+              the shindo scale) when the DMDSS route supplied it. */}
+          {eewLgForecastLabel(eew) ? <p>{eewLgForecastLabel(eew)}</p> : null}
           {placeForecasts.length > 0 ? (
             <ul className="place-forecasts">
               {placeForecasts.map((f) => (
@@ -412,6 +429,34 @@ export default function Dashboard() {
                 ))}
             </tbody>
           </table>
+          {/* 🌊 Observed heights (VTSE51/52, merged into this event
+              by the hub): station, height label, time, coastal or
+              offshore. */}
+          {tsunami.observations.length > 0 ? (
+            <>
+              <h3>津波の観測値</h3>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>観測地点</th>
+                    <th>高さ</th>
+                    <th>観測時刻</th>
+                    <th>区分</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tsunami.observations.map((o) => (
+                    <tr key={`${o.station}-${o.observedAt}`}>
+                      <td>{o.station}</td>
+                      <td>{o.heightLabel || "―"}</td>
+                      <td>{o.observedAt || "―"}</td>
+                      <td>{o.offshore ? "沖合" : "沿岸"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : null}
           <CanvasSlot
             key={`tsunami-${tsunami.time}-${tsunami.grade}`}
             build={() => buildTsunamiCoastCanvas(tsunami)}
@@ -503,6 +548,7 @@ export default function Dashboard() {
                   §3.3), then the tsunami outlook. */}
               {quakeKindLabel(latest)} ／ {tsunamiKindLabel(latest.tsunamiKind, latest.foreign)}
               {latest.maxPoint ? ` ／ 最大震度観測: ${latest.maxPoint.addr}（震度${scaleLabel(latest.maxPoint.scale)}）ほか${latest.maxPoint.count}地点` : ""}
+              {latest.lg ? ` ／ ${quakeLgSummary(latest.lg)}` : ""}
             </p>
             {places.length > 0 ? (
               <ul className="place-forecasts">
@@ -705,11 +751,14 @@ export default function Dashboard() {
         </section>
       ) : null}
 
+      <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} />
+      <AdvisorySection title="地震関連の臨時・解説情報" items={quakeAdvisories.map(quakeAdvisoryItem)} />
       <AdvisorySection title="指定河川洪水予報" items={floods.map(floodAdvisoryItem)} />
       <AdvisorySection title="土砂災害警戒情報" items={sedimentItems} />
       <AdvisorySection title="竜巻注意情報" items={tornadoes.map(tornadoAdvisoryItem)} />
       <AdvisorySection title="記録的短時間大雨情報" items={recordRains.map(recordRainAdvisoryItem)} />
       <AdvisorySection title="顕著な大雨に関する情報" items={linearRains.map(linearRainAdvisoryItem)} />
+      <AdvisorySection title="気象情報" items={weatherInfos.map(weatherInfoItem)} />
       <AdvisorySection title="火山情報" items={volcanoes.map(volcanoAdvisoryItem)} />
       <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
       <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
