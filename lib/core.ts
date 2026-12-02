@@ -20,6 +20,28 @@ export const EEW_BANNER_WINDOW_MS = 10 * 60_000;
 // 🚨 A tsunami cancellation banner is shown for 6 hours after issue: long
 // enough to be seen the same day, short enough to avoid stale confusion.
 export const TSUNAMI_CANCEL_BANNER_WINDOW_MS = 6 * 60 * 60_000;
+// 🌊 An active tsunami banner is shown for 24 hours after its latest
+// issue time. JMA's standard wording for a tsunami forecast (minor sea
+// level changes) is that the changes continue "for about a day", and no
+// cancellation telegram is issued for that grade, so without a window
+// the banner would stay up until the hub's 72-hour retention drops the
+// event (the 2026-11-30 13:00 forecast was still displayed on 12-02).
+// A situation that genuinely continues is refreshed by follow-up
+// telegrams, which move the issue time and restart the window.
+export const TSUNAMI_BANNER_WINDOW_MS = 24 * 60 * 60_000;
+
+// 🌊 Whether the active (non-cancelled) tsunami banner is shown at
+// nowMs: inside the 24-hour window, with a 60-second future skew
+// allowance matching the EEW banner rule.
+export function tsunamiBannerVisible(
+  v: { time: string; cancelled: boolean } | null,
+  nowMs: number,
+): boolean {
+  if (!v || v.cancelled) return false;
+  const ms = parseJstTime(v.time)?.getTime() ?? null;
+  if (ms === null) return false;
+  return nowMs - ms <= TSUNAMI_BANNER_WINDOW_MS && ms - nowMs <= 60_000;
+}
 // 🏃 A lifted evacuation order stays visible as a lift notice for the
 // same 6 hours (the active set itself drops it immediately).
 export const EVACUATION_LIFTED_WINDOW_MS = 6 * 60 * 60_000;
