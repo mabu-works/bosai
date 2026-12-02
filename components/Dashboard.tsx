@@ -75,6 +75,7 @@ import {
   radarFreshness,
   scaleLabel,
   showScaleBadge,
+  tsunamiBannerVisible,
   tsunamiGradeLabel,
   warningsAreStale,
 } from "@/lib/core";
@@ -316,6 +317,9 @@ export default function Dashboard() {
   const eewIssueMs = eew ? parseJstTime(eew.issueTime)?.getTime() ?? null : null;
   const showEew = eew !== null && eewIssueMs !== null && nowMs - eewIssueMs <= EEW_BANNER_WINDOW_MS && eewIssueMs - nowMs <= 60_000;
   const tsunamiMs = tsunami ? parseJstTime(tsunami.time)?.getTime() ?? null : null;
+  // 🌊 Active tsunami banner window: 24 hours from the latest issue
+  // (a forecast with no cancellation telegram must not linger).
+  const showTsunami = tsunamiBannerVisible(tsunami, nowMs);
   const showTsunamiCancel =
     tsunami !== null && tsunami.cancelled && tsunamiMs !== null && nowMs - tsunamiMs <= TSUNAMI_CANCEL_BANNER_WINDOW_MS;
   const placeForecasts = showEew && eew ? eewLocalForecasts(eew, places) : [];
@@ -380,7 +384,7 @@ export default function Dashboard() {
         </section>
       ) : null}
 
-      {tsunami && !tsunami.cancelled ? (
+      {showTsunami && tsunami ? (
         <section className="banner banner-tsunami" aria-live="polite">
           <div className="banner-head">
             <strong>{tsunamiGradeLabel(tsunami.grade, tsunami.areas) ?? "津波情報"}</strong>

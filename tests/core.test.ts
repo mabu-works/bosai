@@ -24,6 +24,7 @@ import {
   scaleStyle,
   showScaleBadge,
   strongestTsunamiArea,
+  tsunamiBannerVisible,
   tsunamiDisplayGrade,
   tsunamiGradeLabel,
   warningsAreStale,
@@ -176,6 +177,29 @@ describe("TSUNAMI_LABELS", () => {
     expect(tsunamiKindTerm("SomethingNew")).toBe("調査中");
     expect(tsunamiKindTerm(null)).toBeNull();
     expect(tsunamiKindTerm(undefined)).toBeNull();
+  });
+});
+
+describe("tsunamiBannerVisible", () => {
+  const issued = "2026/11/30 13:00:00";
+  const issuedMs = parseJstTime(issued)!.getTime();
+  it("shows an active banner within 24 hours of issue", () => {
+    expect(tsunamiBannerVisible({ time: issued, cancelled: false }, issuedMs)).toBe(true);
+    expect(tsunamiBannerVisible({ time: issued, cancelled: false }, issuedMs + 24 * 60 * 60_000)).toBe(true);
+  });
+  it("hides the banner after 24 hours (the ended 2026-11-30 forecast case)", () => {
+    const onDec2 = parseJstTime("2026/12/02 13:35:00")!.getTime();
+    expect(tsunamiBannerVisible({ time: issued, cancelled: false }, onDec2)).toBe(false);
+    expect(tsunamiBannerVisible({ time: issued, cancelled: false }, issuedMs + 24 * 60 * 60_000 + 1)).toBe(false);
+  });
+  it("never shows cancelled, missing or unparseable values as active", () => {
+    expect(tsunamiBannerVisible({ time: issued, cancelled: true }, issuedMs)).toBe(false);
+    expect(tsunamiBannerVisible(null, issuedMs)).toBe(false);
+    expect(tsunamiBannerVisible({ time: "not-a-time", cancelled: false }, issuedMs)).toBe(false);
+  });
+  it("allows a 60-second future skew only", () => {
+    expect(tsunamiBannerVisible({ time: issued, cancelled: false }, issuedMs - 60_000)).toBe(true);
+    expect(tsunamiBannerVisible({ time: issued, cancelled: false }, issuedMs - 60_001)).toBe(false);
   });
 });
 
