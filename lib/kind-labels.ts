@@ -20,6 +20,7 @@ import type {
   LinearRainValue,
   PowerOutageValue,
   QuakeAdvisoryValue,
+  TelecomOutageValue,
   QuakeLgValue,
   RecordRainValue,
   RiverValue,
@@ -62,6 +63,7 @@ export const KIND_LABELS: Record<string, string> = {
   "quake-advisory": "地震関連の臨時・解説情報",
   "weather-info": "気象情報",
   "power-outage": "停電情報",
+  "telecom-outage": "通信障害",
 };
 
 // ==========================================
@@ -319,6 +321,45 @@ export function powerOutageMunicipalityLine(v: PowerOutageValue, limit = POWER_O
 }
 
 // ==========================================
+// 📶 Telecom outage (DESIGN #19)
+// ==========================================
+// 🎨 No bot embed canon exists for this kind yet (the bot does
+// not render it), so the colour is a bosai-local fixed value like
+// the DESIGN #18 panels: a dark cyan that stays distinct from the
+// power-outage brown and the weather-info blue. Severity is
+// carried by the status wording, not by colour (the power-outage
+// panel does the same with its single fixed colour). When a bot
+// canon appears, align to it as in stages 1 and 3.
+export const TELECOM_OUTAGE_COLOR = "#00838f";
+
+// 📶 Status wording (the carriers' own phrasing, as the hub
+// records it: degraded = ご利用しづらい, down = ご利用いただけない).
+export function telecomOutageStatusLabel(status: TelecomOutageValue["status"]): string {
+  switch (status) {
+    case "down":
+      return "利用不可";
+    case "degraded":
+      return "利用しづらい";
+    case "recovered":
+      return "復旧";
+    default:
+      return "";
+  }
+}
+
+// 📍 Affected-area line, bounded like the power-outage
+// municipality line (top entries + ほかNエリア). Docomo rows
+// carry their per-prefecture status; other carriers' rows have
+// none and render as bare names.
+export const TELECOM_OUTAGE_AREA_LIMIT = 10;
+export function telecomOutageAreaLine(v: TelecomOutageValue, limit = TELECOM_OUTAGE_AREA_LIMIT): string {
+  const shown = v.areas.slice(0, limit);
+  const rest = v.areas.length - shown.length;
+  const parts = shown.map((a) => (a.status ? `${a.name}（${telecomOutageStatusLabel(a.status)}）` : a.name));
+  return `影響エリア: ${parts.join("、")}${rest > 0 ? ` ほか${rest}エリア` : ""}`;
+}
+
+// ==========================================
 // 📋 Generic advisory items
 // ==========================================
 // 📋 The uniform shape the dashboard renders for the advisory
@@ -503,6 +544,23 @@ export function powerOutageItem(v: PowerOutageValue): AdvisoryItem {
     color: POWER_OUTAGE_COLOR,
     title: `${v.utilityName} ${v.prefName}の停電${v.status === "recovered" ? "（復旧）" : ""}`,
     meta: metaLine([total, transition ? `状況: ${transition}` : null, v.reportedAt ? `時点: ${v.reportedAt}` : null]),
+    lines,
+  };
+}
+
+export function telecomOutageItem(v: TelecomOutageValue): AdvisoryItem {
+  const lines: string[] = [];
+  if (v.detail) lines.push(v.detail);
+  if (v.areas.length > 0) lines.push(telecomOutageAreaLine(v));
+  return {
+    key: v.key,
+    color: TELECOM_OUTAGE_COLOR,
+    title: `${v.carrierName}の通信障害（${telecomOutageStatusLabel(v.status)}）`,
+    meta: metaLine([
+      v.startedAt ? `発生時刻: ${v.startedAt}` : null,
+      v.endedAt ? `復旧時刻: ${v.endedAt}` : null,
+      v.reportedAt ? `掲載・更新: ${v.reportedAt}` : null,
+    ]),
     lines,
   };
 }

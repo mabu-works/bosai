@@ -16,6 +16,7 @@ import {
   a2sRecordRainToValue,
   a2sRiverToValue,
   a2sSedimentToValue,
+  a2sTelecomOutageToValue,
   a2sTornadoToValue,
   a2sVolcanoToValue,
   a2sWeatherInfoToValue,
@@ -24,6 +25,7 @@ import {
   activeHeatAlerts,
   activePowerOutages,
   activeSediments,
+  activeTelecomOutages,
   applyA2sEvent,
   dischargingDams,
   isA2sEvent,
@@ -56,6 +58,9 @@ import {
   quakeAdvisoryItem,
   quakeLgSummary,
   rainfallTypeLabel,
+  telecomOutageAreaLine,
+  telecomOutageItem,
+  telecomOutageStatusLabel,
   riverColor,
   riverThresholdLine,
   volcanoColor,
@@ -360,16 +365,34 @@ const fixtures: Record<string, Record<string, unknown>> = {
     sourceUrl: "https://example.com/teiden",
     transition: "occurred",
   },
+  "telecom-outage": {
+    ...base,
+    kind: "telecom-outage",
+    key: "telecom-outage:docomo:kanto:20260921",
+    carrier: "docomo",
+    carrierName: "NTTドコモ",
+    status: "down",
+    areas: [
+      { name: "東京都", status: "down" },
+      { name: "千葉県", status: "degraded" },
+    ],
+    startedAt: "2026-09-21T06:00:00+09:00",
+    endedAt: null,
+    detail: "東京都・千葉県の一部エリアで通信サービスがご利用いただけない状況が発生しています",
+    reportedAt: null,
+    time: "2026-09-21T06:00:00+09:00",
+    sourceUrl: "https://www.docomo.ne.jp/info/outage/",
+  },
 };
 
 // ==========================================
-// 🚫 No silent discard: all 18 kinds survive validation + store
+// 🚫 No silent discard: all 19 kinds survive validation + store
 // ==========================================
 describe("no silent discard (stage 3 + coverage expansion)", () => {
   beforeEach(() => resetA2sStore());
 
-  it("covers exactly the hub's 18 kinds", () => {
-    expect(A2S_EVENT_KINDS).toHaveLength(18);
+  it("covers exactly the hub's 19 kinds", () => {
+    expect(A2S_EVENT_KINDS).toHaveLength(19);
     expect(Object.keys(fixtures).sort()).toEqual([...A2S_EVENT_KINDS].sort());
   });
 
@@ -388,6 +411,9 @@ describe("no silent discard (stage 3 + coverage expansion)", () => {
     expect(isA2sEvent({ kind: "quake-advisory", key: "x", category: "nankai-temporary" })).toBe(false); // title missing
     expect(isA2sEvent({ kind: "weather-info", key: "x", title: "t", category: "大雨" })).toBe(false); // areas/reportDatetime missing
     expect(isA2sEvent({ kind: "power-outage", key: "x", utilityName: "u", prefName: "千葉県", municipalities: [] })).toBe(false); // status missing
+    expect(isA2sEvent({ kind: "telecom-outage", key: "x", carrier: "docomo", carrierName: "NTTドコモ", areas: [] })).toBe(false); // status missing
+    expect(isA2sEvent({ kind: "telecom-outage", key: "x", carrier: "au", carrierName: "au", areas: [], status: "down" })).toBe(false); // unknown carrier
+    expect(isA2sEvent({ kind: "telecom-outage", key: "x", carrier: "docomo", carrierName: "NTTドコモ", areas: [], status: "ongoing" })).toBe(false); // power-outage status vocabulary does not apply
     expect(isA2sEvent({ kind: "unknown-kind", key: "x" })).toBe(false);
     expect(applyA2sEvent({ kind: "flood", key: "x" })).toBe("invalid");
   });
@@ -808,6 +834,44 @@ describe("coverage expansion labels and items", () => {
     expect(powerOutageTransitionLabel(null)).toBe("");
   });
 
+  it("telecom-outage: docomo per-prefecture statuses and times carried", () => {
+    const v = a2sTelecomOutageToValue(fixtures["telecom-outage"])!;
+    expect(v.carrier).toBe("docomo");
+    expect(v.carrierName).toBe("NTTドコモ");
+    expect(v.status).toBe("down");
+    expect(v.areas).toEqual([
+      { name: "東京都", status: "down" },
+      { name: "千葉県", status: "degraded" },
+    ]);
+    expect(v.startedAt).toContain("06:00");
+    expect(v.endedAt).toBeNull();
+    expect(v.reportedAt).toBeNull();
+    expect(v.detail).toContain("ご利用いただけない");
+    expect(v.sourceUrl).toContain("docomo.ne.jp");
+    expect(a2sTelecomOutageToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("telecom-outage: rakuten / softbank rows carry no per-area status", () => {
+    for (const [carrier, carrierName] of [
+      ["rakuten", "楽天モバイル"],
+      ["softbank", "ソフトバンク"],
+    ] as const) {
+      const v = a2sTelecomOutageToValue({
+        ...fixtures["telecom-outage"],
+        key: `telecom-outage:${carrier}:1`,
+        carrier,
+        carrierName,
+        status: "degraded",
+        areas: [{ name: "東京都の一部" }],
+        reportedAt: "2026-09-21T07:00:00+09:00",
+      })!;
+      expect(v.carrier).toBe(carrier);
+      expect(v.status).toBe("degraded");
+      expect(v.areas).toEqual([{ name: "東京都の一部", status: null }]);
+      expect(v.reportedAt).toContain("07:00");
+    }
+  });
+
   it("LPGM wording spells out the class ladder (never the shindo scale)", () => {
     const summary = quakeLgSummary({
       maxLgInt: 3,
@@ -822,5 +886,89 @@ describe("coverage expansion labels and items", () => {
     expect(eewLgForecastLabel({ lgForecast: { from: 2, to: 3 } })).toBe("予想長周期地震動階級2〜3");
     expect(eewLgForecastLabel({ lgForecast: { from: 4, to: null } })).toBe("予想長周期地震動階級4");
     expect(eewLgForecastLabel({ lgForecast: null })).toBeNull();
+  });
+});
+
+// ==========================================
+// 📶 Telecom outage (DESIGN #19): store semantics
+// ==========================================
+describe("store semantics (telecom outage)", () => {
+  beforeEach(() => resetA2sStore());
+
+  it("telecom-outage: degraded/down upsert; a recovered event closes the carrier entry", () => {
+    expect(applyA2sEvent(fixtures["telecom-outage"])).toBe("applied");
+    expect(activeTelecomOutages()).toHaveLength(1);
+    expect(
+      applyA2sEvent({ ...fixtures["telecom-outage"], status: "degraded", updatedAt: "2026-09-21T01:00:00.000Z" })
+    ).toBe("applied");
+    expect(activeTelecomOutages()).toHaveLength(1);
+    expect(activeTelecomOutages()[0].status).toBe("degraded");
+    expect(
+      applyA2sEvent({
+        ...fixtures["telecom-outage"],
+        status: "recovered",
+        endedAt: "2026-09-21T09:00:00+09:00",
+        updatedAt: "2026-09-21T02:00:00.000Z",
+      })
+    ).toBe("applied");
+    expect(activeTelecomOutages()).toHaveLength(0);
+  });
+
+  it("telecom-outage: active list orders down before degraded, then carrier", () => {
+    const rakuten = {
+      ...fixtures["telecom-outage"],
+      key: "telecom-outage:rakuten:1",
+      carrier: "rakuten",
+      carrierName: "楽天モバイル",
+      status: "degraded",
+      areas: [{ name: "東京都の一部" }],
+      updatedAt: "2026-09-21T01:00:00.000Z",
+    };
+    const softbank = {
+      ...fixtures["telecom-outage"],
+      key: "telecom-outage:softbank:1",
+      carrier: "softbank",
+      carrierName: "ソフトバンク",
+      status: "down",
+      areas: [{ name: "大阪府の一部" }],
+      updatedAt: "2026-09-21T01:30:00.000Z",
+    };
+    expect(applyA2sEvent(rakuten)).toBe("applied");
+    expect(applyA2sEvent(softbank)).toBe("applied");
+    expect(applyA2sEvent(fixtures["telecom-outage"])).toBe("applied");
+    expect(activeTelecomOutages().map((v) => v.carrier)).toEqual(["docomo", "softbank", "rakuten"]);
+  });
+});
+
+// ==========================================
+// 📶 Telecom outage (DESIGN #19): labels and items
+// ==========================================
+describe("telecom outage labels and items", () => {
+  it("status labels use the carriers' phrasing", () => {
+    expect(telecomOutageStatusLabel("down")).toBe("利用不可");
+    expect(telecomOutageStatusLabel("degraded")).toBe("利用しづらい");
+    expect(telecomOutageStatusLabel("recovered")).toBe("復旧");
+  });
+
+  it("item shows carrier, status, detail, areas with per-area status and times", () => {
+    const item = telecomOutageItem(a2sTelecomOutageToValue(fixtures["telecom-outage"])!);
+    expect(item.title).toBe("NTTドコモの通信障害（利用不可）");
+    expect(item.color).toBe("#00838f");
+    expect(item.meta).toContain("発生時刻:");
+    expect(item.lines[0]).toContain("ご利用いただけない");
+    expect(item.lines[1]).toBe("影響エリア: 東京都（利用不可）、千葉県（利用しづらい）");
+  });
+
+  it("area line is bounded at 10 with a ほかNエリア tail; bare names when no per-area status", () => {
+    const many = a2sTelecomOutageToValue({
+      ...fixtures["telecom-outage"],
+      carrier: "rakuten",
+      carrierName: "楽天モバイル",
+      areas: Array.from({ length: 12 }, (_, i) => ({ name: `エリア${i + 1}` })),
+    })!;
+    const line = telecomOutageAreaLine(many);
+    expect(line).toContain("ほか2エリア");
+    expect(line).not.toContain("エリア11");
+    expect(line).toContain("エリア1、");
   });
 });

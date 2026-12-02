@@ -1,5 +1,5 @@
 /* bosai — A.A.S (A2S) client.
-   Event data (all 18 kinds the hub retains) comes only from
+   Event data (all 19 kinds the hub retains) comes only from
    the A2S public API; there is deliberately no direct P2P / Wolfx
    fallback (the stats page's long-range aggregation is the one documented
    exception). The contract is defined by the aegis-alert-system repo's
@@ -447,6 +447,31 @@ export interface PowerOutageValue {
   source: string;
 }
 
+// 📶 Telecom outage information (carrier-published pages), one
+// event per carrier incident, held as an active set like power
+// outages (the hub's snapshot scope is the carrier). Docomo rows
+// carry a per-prefecture status; the other carriers' area rows
+// have no per-area status in the source.
+export interface TelecomOutageAreaValue {
+  name: string;
+  status: "degraded" | "down" | null;
+}
+
+export interface TelecomOutageValue {
+  key: string;
+  carrier: "docomo" | "rakuten" | "softbank" | string;
+  carrierName: string;
+  status: "degraded" | "down" | "recovered";
+  areas: TelecomOutageAreaValue[];
+  startedAt: string | null;
+  endedAt: string | null;
+  detail: string;
+  reportedAt: string | null;
+  time: string;
+  sourceUrl: string;
+  source: string;
+}
+
 export interface A2sStatus {
   eewDelivery?: boolean;
   [name: string]: unknown;
@@ -506,7 +531,8 @@ type Raw = Record<string, unknown>;
 // record-rain / linear-rain / volcano / heat were subscribed but
 // rejected here, and river / dam / evacuation were not subscribed).
 // The coverage expansion (DESIGN #18) added quake-advisory /
-// weather-info / power-outage on the same rule.
+// weather-info / power-outage on the same rule, and DESIGN #19
+// added telecom-outage the same way.
 export const A2S_EVENT_KINDS = [
   "quake",
   "eew",
@@ -526,6 +552,7 @@ export const A2S_EVENT_KINDS = [
   "quake-advisory",
   "weather-info",
   "power-outage",
+  "telecom-outage",
 ] as const;
 
 // 🔍 Minimal shape check per event kind; anything missing a required field
@@ -612,6 +639,14 @@ export function isA2sEvent(v: unknown): v is A2sEvent {
       typeof ev.prefName === "string" &&
       Array.isArray(ev.municipalities) &&
       (ev.status === "ongoing" || ev.status === "recovered")
+    );
+  }
+  if (ev.kind === "telecom-outage") {
+    return (
+      (ev.carrier === "docomo" || ev.carrier === "rakuten" || ev.carrier === "softbank") &&
+      typeof ev.carrierName === "string" &&
+      Array.isArray(ev.areas) &&
+      (ev.status === "degraded" || ev.status === "down" || ev.status === "recovered")
     );
   }
   return false;
@@ -1312,6 +1347,34 @@ export function a2sPowerOutageToValue(ev: unknown): PowerOutageValue | null {
   };
 }
 
+// 📶 Convert an A2S telecom-outage event (one per carrier
+// incident). Per-area statuses are carried only where the source
+// has them (docomo); any other value becomes null rather than a
+// guessed state.
+export function a2sTelecomOutageToValue(ev: unknown): TelecomOutageValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "telecom-outage") return null;
+  const nullableTime = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  return {
+    key: ev.key,
+    carrier: String(ev.carrier ?? ""),
+    carrierName: String(ev.carrierName ?? ""),
+    status: ev.status === "down" ? "down" : ev.status === "recovered" ? "recovered" : "degraded",
+    areas: (Array.isArray(ev.areas) ? (ev.areas as Raw[]) : [])
+      .map((a) => ({
+        name: String(a?.name ?? ""),
+        status: a?.status === "down" ? ("down" as const) : a?.status === "degraded" ? ("degraded" as const) : null,
+      }))
+      .filter((a) => a.name),
+    startedAt: nullableTime(ev.startedAt),
+    endedAt: nullableTime(ev.endedAt),
+    detail: String(ev.detail ?? ""),
+    reportedAt: nullableTime(ev.reportedAt),
+    time: String(ev.time ?? ""),
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
 // ==========================================
 // 🗃 Event store
 // ==========================================
@@ -1335,6 +1398,7 @@ const a2sEvacuationValues = new Map<string, EvacuationValue>();
 const a2sQuakeAdvisoryValues = new Map<string, QuakeAdvisoryValue>();
 const a2sWeatherInfoValues = new Map<string, WeatherInfoValue>();
 const a2sPowerOutageValues = new Map<string, PowerOutageValue>();
+const a2sTelecomOutageValues = new Map<string, TelecomOutageValue>();
 // 🏃 Municipalities whose evacuation orders were lifted (distribution-
 // only events); kept so the dashboard can show the lift briefly, the
 // way the tsunami cancellation banner is shown.
@@ -1381,6 +1445,7 @@ export function resetA2sStore(): void {
   a2sQuakeAdvisoryValues.clear();
   a2sWeatherInfoValues.clear();
   a2sPowerOutageValues.clear();
+  a2sTelecomOutageValues.clear();
   a2sSeenUpdatedAt.clear();
   a2sEewValue = null;
   a2sTsunamiValue = null;
@@ -1537,6 +1602,20 @@ export function activePowerOutages(): PowerOutageValue[] {
     );
 }
 
+// 📶 Carriers with an ongoing telecom outage, most severe first
+// (down before degraded), then by carrier id.
+export function activeTelecomOutages(): TelecomOutageValue[] {
+  const rank = (v: TelecomOutageValue): number => (v.status === "down" ? 0 : 1);
+  return [...a2sTelecomOutageValues.values()]
+    .filter((v) => v.status !== "recovered")
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (a.carrier < b.carrier ? -1 : a.carrier > b.carrier ? 1 : 0) ||
+        (a.carrierName < b.carrierName ? -1 : a.carrierName > b.carrierName ? 1 : 0)
+    );
+}
+
 // 📥 Apply one event to the store. Returns "applied" (state changed),
 // "duplicate" (key + updatedAt already seen) or "invalid" (bad shape).
 export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" {
@@ -1643,6 +1722,14 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
     // close the prefecture's entry.
     if (converted.status === "recovered") a2sPowerOutageValues.delete(ev.key);
     else a2sPowerOutageValues.set(ev.key, converted);
+  } else if (ev.kind === "telecom-outage") {
+    const converted = a2sTelecomOutageToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Active-set semantics (same as power-outage): the hub does
+    // not retain "recovered" events — they are distribution-only
+    // and close the carrier incident's entry.
+    if (converted.status === "recovered") a2sTelecomOutageValues.delete(ev.key);
+    else a2sTelecomOutageValues.set(ev.key, converted);
   } else {
     return "invalid";
   }
