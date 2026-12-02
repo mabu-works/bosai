@@ -297,6 +297,14 @@ describe("a2sTsunamiToValue / mergeTsunamiValue", () => {
     expect(v!.areas[0].arrival).toBe("07:40");
     expect(v!.areas[0].maxHeight).toBe("3m");
   });
+  it("normalizes a full-width JMA height label to half-width", () => {
+    const v = a2sTsunamiToValue(
+      tsunamiEvent({
+        areas: [{ name: "北海道太平洋沿岸東部", grade: "Forecast", maxHeightLabel: "０．２ｍ未満", maxHeightValue: 0.2, arrivalLabel: null }],
+      }),
+    );
+    expect(v!.areas[0].maxHeight).toBe("0.2m未満");
+  });
   it("recomputes an out-of-rank event grade from the areas", () => {
     const v = a2sTsunamiToValue(tsunamiEvent({ grade: "SomethingElse" }));
     expect(v!.grade).toBe("Warning");

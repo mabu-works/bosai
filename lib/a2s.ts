@@ -774,6 +774,17 @@ export function mergeEewValue(current: EewValue | null, candidate: EewValue | nu
   return candidate;
 }
 
+// 📝 Normalize full-width ASCII letters, digits and symbols in a label
+// to half-width. JMA telegram labels arrive full-width (e.g. the tsunami
+// height "０．２ｍ未満"); the full-width full stop renders with a wide
+// gap on the web ("0. 2m未満"), so display labels are normalized here
+// at the conversion boundary. The hub keeps the telegram wording as-is.
+export function toHalfWidthLabelText(s: string): string {
+  return s
+    .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/　/g, " ");
+}
+
 // 🌊 Convert an A2S tsunami event into a display value. An event-level
 // grade outside the known ranks is recomputed from the strongest area.
 export function a2sTsunamiToValue(ev: unknown): TsunamiValue | null {
@@ -785,7 +796,7 @@ export function a2sTsunamiToValue(ev: unknown): TsunamiValue | null {
       name: String(a?.name ?? ""),
       grade: String(a?.grade ?? ""),
       cancelled,
-      maxHeight: typeof a?.maxHeightLabel === "string" ? a.maxHeightLabel : null,
+      maxHeight: typeof a?.maxHeightLabel === "string" ? toHalfWidthLabelText(a.maxHeightLabel) : null,
       maxHeightValue: numOrNull(a?.maxHeightValue),
       arrival: at ? (at.length >= 16 ? at.slice(11, 16) : at) : null,
     };
