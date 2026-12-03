@@ -6,12 +6,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
+import { fetchA2sQuakes, QUAKE_LIST_LIMIT, type MergedQuake } from "@/lib/a2s";
 import { quakeAttributionLine } from "@/lib/attribution";
 import { quakeKindLabel, tsunamiKindLabel, coordLabel, depthLabel, maxScaleText, parseJstTime, fmtTime, scaleLabel, showScaleBadge } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "@/lib/map-render";
 import CanvasSlot from "./CanvasSlot";
+import FetchError from "./FetchError";
 import ScaleBadge from "./ScaleBadge";
 
 function fmtDateTime(s: string): string {
@@ -21,7 +22,8 @@ function fmtDateTime(s: string): string {
 
 export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
   const [record, setRecord] = useState<MergedQuake | null>(null);
-  const [state, setState] = useState<"loading" | "found" | "missing">("loading");
+  const [state, setState] = useState<"loading" | "found" | "missing" | "error">("loading");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,22 +31,42 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
       setState("missing");
       return;
     }
-    void fetchA2sQuakes(undefined, 100).then((list) => {
-      if (cancelled) return;
-      const found = list.find((q) => q.id === quakeId || q.ids.includes(quakeId)) ?? null;
-      setRecord(found);
-      setState(found ? "found" : "missing");
-    });
+    setState("loading");
+    void fetchA2sQuakes(undefined, QUAKE_LIST_LIMIT)
+      .then((list) => {
+        if (cancelled) return;
+        const found = list.find((q) => q.id === quakeId || q.ids.includes(quakeId)) ?? null;
+        setRecord(found);
+        setState(found ? "found" : "missing");
+      })
+      .catch(() => {
+        // 📌 fetchA2sQuakes throws on failure; without this the page
+        // sat on 「読み込み中…」 forever (判断記録 #20).
+        if (!cancelled) setState("error");
+      });
     return () => {
       cancelled = true;
     };
-  }, [quakeId]);
+  }, [quakeId, retry]);
 
   if (state === "loading") return <p className="muted">読み込み中…</p>;
+  if (state === "error") {
+    return (
+      <div>
+        <FetchError message="地震情報を取得できませんでした。" onRetry={() => setRetry((n) => n + 1)} />
+        <p>
+          <Link href="/quakes">地震一覧へ</Link>
+        </p>
+      </div>
+    );
+  }
   if (state === "missing" || !record) {
     return (
       <div>
-        <p>指定された地震が見つかりませんでした（72時間を過ぎた地震は表示できません）。</p>
+        {/* 📌 The fetch covers the newest QUAKE_LIST_LIMIT records,
+            not the whole retention: name both real reasons instead
+            of blaming the 72 hours alone (判断記録 #20). */}
+        <p>指定された地震が見つかりませんでした（A.A.S の保持期間を過ぎた地震、または直近の取得範囲に含まれない地震は表示できません）。</p>
         <p>
           <Link href="/quakes">地震一覧へ</Link>
         </p>

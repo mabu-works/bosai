@@ -2,8 +2,12 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  A2S_CONNECTED_WINDOW_MS,
+  a2sConnectionState,
+  a2sDataUpdatedAt,
   a2sEventsUrl,
   a2sEewToValue,
+  a2sLastOkAt,
   a2sQuakeToRecord,
   a2sStreamUrl,
   a2sTsunamiToValue,
@@ -11,14 +15,22 @@ import {
   activeWarnings,
   applyA2sEvent,
   currentEew,
+  deriveA2sConnectionState,
+  fetchA2sStatus,
   loadA2sConfig,
   mergeEewValue,
   mergeQuakeRecords,
   mergeTsunamiValue,
   parseA2sConfig,
+  refreshA2sEvents,
+  refreshA2sWaterEvents,
   resetA2sStore,
+  riverRecordCount,
+  withinQuakeWindow,
+  type PowerOutageValue,
 } from "@/lib/a2s";
-import { TSUNAMI_LABELS } from "@/lib/core";
+import { parseJstTime, TSUNAMI_LABELS } from "@/lib/core";
+import { powerOutageItem } from "@/lib/kind-labels";
 
 describe("parseA2sConfig / URLs", () => {
   it("enables same-origin paths and trims trailing slashes", () => {
@@ -420,5 +432,180 @@ describe("event store", () => {
     expect(currentEew()?.serial).toBe(1);
     applyA2sEvent(eewEvent({ updatedAt: "2026-11-28T07:05:30.000Z", time: "2026/11/28 07:05:25", serial: 2 }));
     expect(currentEew()?.serial).toBe(2);
+  });
+});
+
+describe("connection health (判断記録 #20)", () => {
+  const now = 1_700_000_000_000;
+  it("an open stream is connected regardless of the last REST success", () => {
+    expect(deriveA2sConnectionState("open", null, now)).toBe("connected");
+    expect(deriveA2sConnectionState("open", now - A2S_CONNECTED_WINDOW_MS * 10, now)).toBe("connected");
+  });
+  it("a recent successful contact is connected even with the stream down", () => {
+    expect(deriveA2sConnectionState("closed", now - 1_000, now)).toBe("connected");
+    expect(deriveA2sConnectionState("connecting", now - A2S_CONNECTED_WINDOW_MS, now)).toBe("connected");
+  });
+  it("a connecting stream without a fresh success is reconnecting", () => {
+    expect(deriveA2sConnectionState("connecting", null, now)).toBe("reconnecting");
+    expect(deriveA2sConnectionState("connecting", now - A2S_CONNECTED_WINDOW_MS - 1, now)).toBe("reconnecting");
+  });
+  it("a closed stream with only stale successes is disconnected", () => {
+    expect(deriveA2sConnectionState("closed", null, now)).toBe("disconnected");
+    expect(deriveA2sConnectionState("closed", now - A2S_CONNECTED_WINDOW_MS - 1, now)).toBe("disconnected");
+  });
+  it("idle (never started) is disconnected before any success, reconnecting after one", () => {
+    expect(deriveA2sConnectionState("idle", null, now)).toBe("disconnected");
+    expect(deriveA2sConnectionState("idle", now - A2S_CONNECTED_WINDOW_MS - 1, now)).toBe("reconnecting");
+  });
+  it("the live store starts with no contact and no data horizon", () => {
+    resetA2sStore();
+    expect(a2sLastOkAt()).toBeNull();
+    expect(a2sDataUpdatedAt()).toBeNull();
+    expect(a2sConnectionState()).toBe("disconnected");
+  });
+  it("applying an event advances the data horizon but not the contact time", () => {
+    resetA2sStore();
+    expect(applyA2sEvent(quakeEvent())).toBe("applied");
+    expect(a2sDataUpdatedAt()).toBe("2026-11-28T07:06:00.000Z");
+    expect(a2sLastOkAt()).toBeNull();
+  });
+});
+
+const riverEvent = (over: Record<string, unknown> = {}) => ({
+  kind: "river",
+  key: "river:12345",
+  updatedAt: "2026-11-28T07:06:00.000Z",
+  stationCode: "12345",
+  stationName: "テスト観測所",
+  riverName: "テスト川",
+  systemName: "テスト水系",
+  metric: "level",
+  value: 1.23,
+  levelState: "通常",
+  stateSeverity: 0,
+  observedAt: "2026/11/28 07:00:00",
+  thresholds: { standby: null, caution: null, refuge: null, danger: null, flood: null },
+  ...over,
+});
+
+// 🌐 fetch stub in the kinds.test.ts style: records the requested
+// URLs and serves a per-URL body.
+function stubFetch(handler: (url: string) => unknown) {
+  const original = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: unknown) => {
+    const u = String(url);
+    urls.push(u);
+    const body = handler(u);
+    return { ok: true, status: 200, json: async () => body };
+  }) as unknown as typeof fetch;
+  return { urls, restore: () => (globalThis.fetch = original) };
+}
+
+describe("REST refresh health + water seed (判断記録 #20)", () => {
+  beforeEach(() => resetA2sStore());
+
+  it("a successful events refresh records a contact; a failed one does not", async () => {
+    const okStub = stubFetch(() => ({ events: [] }));
+    try {
+      expect(await refreshA2sEvents()).toBe(true);
+      expect(a2sLastOkAt()).not.toBeNull();
+    } finally {
+      okStub.restore();
+    }
+    resetA2sStore();
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("down");
+    }) as unknown as typeof fetch;
+    try {
+      expect(await refreshA2sEvents()).toBe(false);
+      expect(a2sLastOkAt()).toBeNull();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("a successful status fetch records a contact and returns the payload", async () => {
+    const stub = stubFetch(() => ({ ok: true, eewDelivery: true, counts: { river: 9053 } }));
+    try {
+      const status = await fetchA2sStatus();
+      expect(status?.counts?.river).toBe(9053);
+      expect(a2sLastOkAt()).not.toBeNull();
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it("the first water refresh seeds the full snapshot; later cycles use the window", async () => {
+    const stub = stubFetch((url) => (url.includes("kind=river") ? { events: [riverEvent()] } : { events: [] }));
+    try {
+      expect(await refreshA2sWaterEvents()).toBe(true);
+      expect(riverRecordCount()).toBe(1);
+      expect(stub.urls.some((u) => u.includes("kind=river") && u.includes("limit=20000"))).toBe(true);
+      expect(stub.urls.some((u) => u.includes("kind=dam") && u.includes("limit=20000"))).toBe(true);
+      stub.urls.length = 0;
+      expect(await refreshA2sWaterEvents()).toBe(true);
+      expect(stub.urls.some((u) => u.includes("kind=river") && u.includes("limit=1000"))).toBe(true);
+      expect(stub.urls.some((u) => u.includes("limit=20000"))).toBe(false);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it("a failed seed is retried at seed size on the next cycle", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("down");
+    }) as unknown as typeof fetch;
+    try {
+      expect(await refreshA2sWaterEvents()).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+    const stub = stubFetch(() => ({ events: [] }));
+    try {
+      expect(await refreshA2sWaterEvents()).toBe(true);
+      expect(stub.urls.some((u) => u.includes("limit=20000"))).toBe(true);
+    } finally {
+      stub.restore();
+    }
+  });
+});
+
+describe("quake window (判断記録 #20)", () => {
+  const nowMs = parseJstTime("2026/11/28 07:05:00")!.getTime();
+  it("keeps quakes inside 72 hours and drops older ones", () => {
+    expect(withinQuakeWindow({ time: "2026/11/28 07:05:00" }, nowMs)).toBe(true);
+    expect(withinQuakeWindow({ time: "2026/11/25 07:05:01" }, nowMs)).toBe(true);
+    expect(withinQuakeWindow({ time: "2026/11/25 07:04:59" }, nowMs)).toBe(false);
+  });
+  it("allows the 60-second future skew and keeps unparseable times", () => {
+    expect(withinQuakeWindow({ time: "2026/11/28 07:05:30" }, nowMs)).toBe(true);
+    expect(withinQuakeWindow({ time: "2026/11/28 07:07:00" }, nowMs)).toBe(false);
+    expect(withinQuakeWindow({ time: "" }, nowMs)).toBe(true);
+  });
+});
+
+describe("power-outage fallback unit (判断記録 #20)", () => {
+  it("composes the household total with 戸 when the hub label is absent", () => {
+    const v: PowerOutageValue = {
+      key: "power-outage:test",
+      utilityId: "tepco",
+      utilityName: "東京電力パワーグリッド",
+      prefCode: "12",
+      prefName: "千葉県",
+      status: "ongoing",
+      municipalities: [],
+      totalHouseholds: 1200,
+      totalHouseholdsLabel: "",
+      reportedAt: null,
+      transition: null,
+      sourceUrl: "",
+      source: "tepco",
+    };
+    const item = powerOutageItem(v);
+    expect(item.meta).toContain("停電戸数: 約1,200戸");
+    expect(item.meta).not.toContain("軒");
   });
 });

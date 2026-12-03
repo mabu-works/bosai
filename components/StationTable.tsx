@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { fetchJson } from "@/lib/core";
+import FetchError from "./FetchError";
 
 export interface StationColumn {
   key: string;
@@ -31,16 +32,25 @@ const DISPLAY_CAP = 500;
 export default function StationTable({ url, columns }: { url: string; columns: StationColumn[] }) {
   const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
   const [query, setQuery] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchJson(url, 30_000).then((data) => {
-      if (!cancelled) setRows(extractRows(data));
-    });
+    setFailed(false);
+    void fetchJson(url, 30_000)
+      .then((data) => {
+        if (!cancelled) setRows(extractRows(data));
+      })
+      .catch(() => {
+        // 📌 fetchJson throws on HTTP errors; without this the page
+        // sat on 「読み込み中…」 forever (判断記録 #20).
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [url]);
+  }, [url, retry]);
 
   const filtered = useMemo(() => {
     if (!rows) return [];
@@ -49,6 +59,7 @@ export default function StationTable({ url, columns }: { url: string; columns: S
     return rows.filter((r) => columns.some((c) => String(r[c.key] ?? "").includes(q)));
   }, [rows, query, columns]);
 
+  if (failed) return <FetchError message="データを取得できませんでした。" onRetry={() => setRetry((n) => n + 1)} />;
   if (rows === null) return <p className="muted">読み込み中…</p>;
   return (
     <div>

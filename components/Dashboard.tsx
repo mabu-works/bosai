@@ -11,6 +11,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  a2sConnectionState,
+  a2sDataUpdatedAt,
   activeEvacuations,
   activeFloods,
   activeHeatAlerts,
@@ -40,6 +42,7 @@ import {
   refreshA2sEvents,
   refreshA2sWaterEvents,
   riverAlerts,
+  riverRecordCount,
   setA2sOnChange,
   startA2sStream,
   tideStations,
@@ -88,7 +91,9 @@ import {
   EEW_BANNER_WINDOW_MS,
   EVACUATION_LIFTED_WINDOW_MS,
   FORECAST_MODEL_NOTE,
+  FORECAST_REFRESH_MS,
   GRADE_LABELS,
+  RADAR_REFRESH_MS,
   REFRESH_MS,
   TSUNAMI_CANCEL_BANNER_WINDOW_MS,
   tsunamiKindLabel,
@@ -97,10 +102,11 @@ import {
   depthLabel,
   fetchJson,
   fmtTime,
+  fmtTimeJst,
   formatRound,
   formatTemp,
   maxScaleText,
-  parseJmaTime14,
+  parseAnyTime,
   parseJstTime,
   quakeKindLabel,
   radarFreshness,
@@ -123,6 +129,7 @@ import {
 } from "@/lib/places";
 import { DEFAULT_WEATHER_POINT, drawRadar, fetchForecastSafe, fetchNowcastTargets, type Forecast } from "@/lib/weather";
 import CanvasSlot from "./CanvasSlot";
+import FetchError from "./FetchError";
 import ScaleBadge from "./ScaleBadge";
 
 // 🕐 "M/D HH:MM" from a JST timestamp string (fmtTime already includes
@@ -382,31 +389,64 @@ export default function Dashboard() {
   const [placeMsg, setPlaceMsg] = useState("");
   const [weatherPoint, setWeatherPoint] = useState<WeatherPoint>(DEFAULT_WEATHER_POINT);
   const [forecast, setForecast] = useState<Forecast | null>(null);
+  const [forecastFetchedAt, setForecastFetchedAt] = useState<number | null>(null);
   const [weatherError, setWeatherError] = useState(false);
   const [weatherRetry, setWeatherRetry] = useState(0);
-  const [radarText, setRadarText] = useState("");
+  const [forecastCycle, setForecastCycle] = useState(0);
+  const [radarCycle, setRadarCycle] = useState(0);
+  const [radarValidMs, setRadarValidMs] = useState<number | null>(null);
+  const [radarFailed, setRadarFailed] = useState(false);
   const radarRef = useRef<HTMLCanvasElement>(null);
+  // 📡 Outcome of the latest REST recovery pass, for the quake
+  // panel's error state (判断記録 #20): a failed pass with nothing
+  // to show must read as failure, not as endless loading.
+  const [a2sFailed, setA2sFailed] = useState(false);
+  const [a2sLoaded, setA2sLoaded] = useState(false);
+  const refreshRef = useRef<() => void>(() => {});
 
   // 📡 Live store: stream + periodic REST recovery + status.
   useEffect(() => {
     setA2sOnChange(() => setTick((t) => t + 1));
     startA2sStream();
     const refresh = () => {
-      void refreshA2sEvents();
+      void refreshA2sEvents().then((ok) => {
+        setA2sFailed(!ok);
+        if (ok) setA2sLoaded(true);
+      });
       // 🏞️ River / dam / tide current values are REST-only (the
       // hub excludes them from the SSE replay), so they are seeded
       // by their own kind queries on the same cycle.
       void refreshA2sWaterEvents();
-      void fetchA2sStatus().then((s) => {
-        if (s) setStatus(s);
-      });
+      void fetchA2sStatus()
+        .then((s) => {
+          if (s) setStatus(s);
+        })
+        .catch(() => {
+          // 📌 The failure itself is the signal: the connection
+          // state (lib/a2s health) ages out and the status line
+          // stops claiming 接続中. The last good status stays for
+          // its counts.
+        });
       setNowMs(Date.now());
     };
+    refreshRef.current = refresh;
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     return () => {
       clearInterval(timer);
       setA2sOnChange(null);
+    };
+  }, []);
+
+  // 🌧️🌦️ Radar and forecast re-fetch cycles while the dashboard
+  // stays open (判断記録 #20): the radar used to be drawn once per
+  // point and then froze, freshness label included.
+  useEffect(() => {
+    const radarTimer = setInterval(() => setRadarCycle((c) => c + 1), RADAR_REFRESH_MS);
+    const forecastTimer = setInterval(() => setForecastCycle((c) => c + 1), FORECAST_REFRESH_MS);
+    return () => {
+      clearInterval(radarTimer);
+      clearInterval(forecastTimer);
     };
   }, []);
 
@@ -418,21 +458,41 @@ export default function Dashboard() {
   // 🌦️ Forecast for the selected point. fetchForecastSafe never
   // rejects: a failed or unparsable fetch resolves to null and lands
   // in the error state, never in an endless loading message.
+  // 📌 The periodic cycle (forecastCycle) refreshes in place: the
+  // current forecast stays on screen until its replacement lands,
+  // and a failed cycle refresh keeps it too — its 取得 label shows
+  // its age. Only a point change or an explicit retry clears it.
+  const forecastKeyRef = useRef("");
+  const forecastHasRef = useRef(false);
   useEffect(() => {
     let cancelled = false;
-    setForecast(null);
-    setWeatherError(false);
+    const key = `${weatherPoint.lat},${weatherPoint.lon}#${weatherRetry}`;
+    if (forecastKeyRef.current !== key) {
+      forecastKeyRef.current = key;
+      forecastHasRef.current = false;
+      setForecast(null);
+      setForecastFetchedAt(null);
+      setWeatherError(false);
+    }
     void fetchForecastSafe(weatherPoint.lat, weatherPoint.lon).then((f) => {
       if (cancelled) return;
-      if (f) setForecast(f);
-      else setWeatherError(true);
+      if (f) {
+        forecastHasRef.current = true;
+        setForecast(f);
+        setForecastFetchedAt(Date.now());
+      } else if (!forecastHasRef.current) {
+        setWeatherError(true);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [weatherPoint, weatherRetry]);
+  }, [weatherPoint, weatherRetry, forecastCycle]);
 
-  // 🌧️ Radar for the selected point.
+  // 🌧️ Radar for the selected point, re-drawn on the radar cycle.
+  // The frame's valid time is kept as state and the freshness label
+  // is derived at render time from nowMs, so the age advances
+  // instead of freezing at draw time (判断記録 #20).
   useEffect(() => {
     let cancelled = false;
     const canvas = radarRef.current;
@@ -443,16 +503,16 @@ export default function Dashboard() {
         if (cancelled) return;
         await drawRadar(canvas, weatherPoint.lat, weatherPoint.lon, target);
         if (cancelled) return;
-        const fresh = radarFreshness(target ? parseJmaTime14(target.validtime) : null);
-        setRadarText(fresh.text);
+        setRadarFailed(false);
+        setRadarValidMs(target ? target.valid.getTime() : null);
       } catch {
-        if (!cancelled) setRadarText("レーダー情報を取得できませんでした");
+        if (!cancelled) setRadarFailed(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [weatherPoint]);
+  }, [weatherPoint, radarCycle]);
 
   const updatePlaces = (next: Place[]) => {
     setPlaces(next);
@@ -567,6 +627,21 @@ export default function Dashboard() {
   const showTsunamiCancel =
     tsunami !== null && tsunami.cancelled && tsunamiMs !== null && nowMs - tsunamiMs <= TSUNAMI_CANCEL_BANNER_WINDOW_MS;
   const placeForecasts = showEew && eew ? eewLocalForecasts(eew, places) : [];
+
+  // 🩺 Truthful connection state and data freshness for the status
+  // line (判断記録 #20): the label follows the SSE phase and the
+  // last successful contact, and 最終更新 is the store's data
+  // horizon — together they separate a quiet day from a dead feed.
+  const connState = a2sConnectionState(nowMs);
+  const dataUpdatedDate = parseAnyTime(a2sDataUpdatedAt());
+  // 🏞️ River coverage: records held here vs the hub's retained
+  // count from the status. Below full coverage the alert list may
+  // be incomplete, and the page says so.
+  const riverTotal = status?.counts?.river ?? null;
+  const riverApplied = riverRecordCount();
+  const riverPartial = riverTotal !== null && riverTotal > 0 && riverApplied < riverTotal;
+  // 🌧️ Radar freshness, recomputed on every render from nowMs.
+  const radarFresh = radarValidMs !== null ? radarFreshness(new Date(radarValidMs), nowMs) : null;
 
   return (
     <div className="dashboard">
@@ -821,6 +896,10 @@ export default function Dashboard() {
               ))}
             </ul>
           </>
+        ) : a2sFailed ? (
+          <FetchError message="地震情報を取得できませんでした。" onRetry={() => refreshRef.current()} />
+        ) : a2sLoaded ? (
+          <p className="muted">現在、表示できる地震情報はありません。</p>
         ) : (
           <p className="muted">地震情報を取得しています…</p>
         )}
@@ -917,7 +996,10 @@ export default function Dashboard() {
                 })}
               </tbody>
             </table>
-            <p className="muted">{FORECAST_MODEL_NOTE}</p>
+            <p className="muted">
+              {FORECAST_MODEL_NOTE}
+              {forecastFetchedAt !== null ? `（${fmtTimeJst(new Date(forecastFetchedAt))} 取得）` : ""}
+            </p>
           </>
         ) : weatherError ? (
           <p className="muted">
@@ -934,7 +1016,14 @@ export default function Dashboard() {
       <section className="card">
         <h2>雨雲レーダー（{weatherPoint.name}）</h2>
         <canvas ref={radarRef} className="radar-canvas" />
-        {radarText ? <p className="muted">{radarText}</p> : null}
+        {radarFailed ? (
+          <p className="muted">レーダー情報を取得できませんでした</p>
+        ) : radarFresh ? (
+          <p className="muted">
+            {radarFresh.text}
+            {radarFresh.stale ? "（古い可能性があります）" : ""}
+          </p>
+        ) : null}
       </section>
 
       {warnings.length > 0 ? (
@@ -999,11 +1088,26 @@ export default function Dashboard() {
       <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
       <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
       <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} />
+      {riverPartial ? (
+        <p className="muted">
+          河川データは取得途中です（{riverApplied.toLocaleString("ja-JP")} / {riverTotal.toLocaleString("ja-JP")}{" "}
+          観測点）。氾濫注意を超えた観測点がまだ表示されていない場合があります。
+        </p>
+      ) : null}
       <TideSection />
       <FdmaSection />
 
       <p className="status-line muted">
-        {status?.eewDelivery ? "A.A.S: 接続中（EEW配信あり）" : "A.A.S: 接続中"}
+        {connState === "connected"
+          ? status?.eewDelivery
+            ? "A.A.S: 接続中（EEW配信あり）"
+            : "A.A.S: 接続中"
+          : connState === "reconnecting"
+            ? "A.A.S: 再接続中…"
+            : "A.A.S: 接続できません"}
+        {dataUpdatedDate
+          ? ` ｜ 最終更新 ${fmtTimeJst(dataUpdatedDate)}（日本時間）${connState !== "connected" ? "（更新が止まっています）" : ""}`
+          : ""}
       </p>
       {/* 📌 The 出典 line lives in the site footer (app/layout.tsx);
           it used to be rendered here too, doubling it on this page. */}
