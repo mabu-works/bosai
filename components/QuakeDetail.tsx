@@ -41,7 +41,7 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
       })
       .catch(() => {
         // 📌 fetchA2sQuakes throws on failure; without this the page
-        // sat on 「読み込み中…」 forever (判断記録 #20).
+        // sat on 「読み込み中…」 forever (判断記録 #21).
         if (!cancelled) setState("error");
       });
     return () => {
@@ -65,7 +65,7 @@ export default function QuakeDetail({ quakeId }: { quakeId: string | null }) {
       <div>
         {/* 📌 The fetch covers the newest QUAKE_LIST_LIMIT records,
             not the whole retention: name both real reasons instead
-            of blaming the 72 hours alone (判断記録 #20). */}
+            of blaming the 72 hours alone (判断記録 #21). */}
         <p>指定された地震が見つかりませんでした（A.A.S の保持期間を過ぎた地震、または直近の取得範囲に含まれない地震は表示できません）。</p>
         <p>
           <Link href="/quakes">地震一覧へ</Link>
