@@ -435,7 +435,7 @@ describe("event store", () => {
   });
 });
 
-describe("connection health (判断記録 #20)", () => {
+describe("connection health (判断記録 #21)", () => {
   const now = 1_700_000_000_000;
   it("an open stream is connected regardless of the last REST success", () => {
     expect(deriveA2sConnectionState("open", null, now)).toBe("connected");
@@ -502,7 +502,7 @@ function stubFetch(handler: (url: string) => unknown) {
   return { urls, restore: () => (globalThis.fetch = original) };
 }
 
-describe("REST refresh health + water seed (判断記録 #20)", () => {
+describe("REST refresh health + water seed (判断記録 #21)", () => {
   beforeEach(() => resetA2sStore());
 
   it("a successful events refresh records a contact; a failed one does not", async () => {
@@ -573,7 +573,7 @@ describe("REST refresh health + water seed (判断記録 #20)", () => {
   });
 });
 
-describe("quake window (判断記録 #20)", () => {
+describe("quake window (判断記録 #21)", () => {
   const nowMs = parseJstTime("2026/11/28 07:05:00")!.getTime();
   it("keeps quakes inside 72 hours and drops older ones", () => {
     expect(withinQuakeWindow({ time: "2026/11/28 07:05:00" }, nowMs)).toBe(true);
@@ -587,7 +587,7 @@ describe("quake window (判断記録 #20)", () => {
   });
 });
 
-describe("power-outage fallback unit (判断記録 #20)", () => {
+describe("power-outage fallback unit (判断記録 #21)", () => {
   it("composes the household total with 戸 when the hub label is absent", () => {
     const v: PowerOutageValue = {
       key: "power-outage:test",

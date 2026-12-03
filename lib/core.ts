@@ -19,7 +19,7 @@ export const REFRESH_MS = 30_000;
 // every 10 minutes, but the frame lookup is a small JSON and the
 // freshness label is recomputed from nowMs on every render, so a
 // 1-minute cycle keeps both the image and its age honest without
-// hammering the tile servers (判断記録 #20).
+// hammering the tile servers (判断記録 #21).
 export const RADAR_REFRESH_MS = 60_000;
 // 🌦️ Dashboard forecast re-fetch interval. Open-Meteo model runs are
 // hourly; 10 minutes is well inside that cadence.

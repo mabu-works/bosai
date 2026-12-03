@@ -57,7 +57,7 @@ describe("fmtTime", () => {
   });
 });
 
-describe("fmtTimeJst / parseAnyTime (判断記録 #20)", () => {
+describe("fmtTimeJst / parseAnyTime (判断記録 #21)", () => {
   it("formats in JST even for a UTC instant (the label 日本時間 must be true)", () => {
     // 2026-12-03T05:56:00Z is 14:56 JST the same day.
     expect(fmtTimeJst(new Date("2026-12-03T05:56:00.000Z"))).toBe("12/3 14:56");
