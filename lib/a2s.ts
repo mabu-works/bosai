@@ -1922,7 +1922,7 @@ export function setA2sOnChange(fn: (() => void) | null): void {
 }
 
 // ==========================================
-// 🩺 Connection health (判断記録 #20)
+// 🩺 Connection health (判断記録 #21)
 // ==========================================
 // 🩺 The dashboard's A.A.S status line must tell the truth: before
 // this tracking existed it printed 「接続中」 unconditionally, even
@@ -2108,7 +2108,7 @@ export function recentVolcanoes(limit = 10): VolcanoValue[] {
 // 🔢 How many river station records the store currently holds.
 // Compared against the hub's retained count (status.counts.river)
 // this is the dashboard's coverage measure for the river snapshot:
-// below it, alert stations may not have arrived yet (判断記録 #20).
+// below it, alert stations may not have arrived yet (判断記録 #21).
 export function riverRecordCount(): number {
   return a2sRiverValues.size;
 }
@@ -2469,7 +2469,7 @@ export async function refreshA2sEvents(config: A2sConfig = loadA2sConfig()): Pro
 
 // 🏞️ First-load seed state for the water snapshots. Until the seed
 // completes, refreshA2sWaterEvents asks for the hub's full retained
-// set instead of the recent window (判断記録 #20).
+// set instead of the recent window (判断記録 #21).
 let a2sWaterSeeded = false;
 // 📥 Per-cycle window once seeded: the most recently updated
 // records, which is where state changes land.
@@ -2528,7 +2528,7 @@ export async function refreshA2sWaterEvents(config: A2sConfig = loadA2sConfig())
 // pages present a 72-hour window; at the old limit of 100 raw
 // records, a busy aftershock sequence pushed in-window quakes out
 // of the fetch long before the window ended, while the pages still
-// claimed 72 hours (判断記録 #20). 1000 raw records (several
+// claimed 72 hours (判断記録 #21). 1000 raw records (several
 // telegrams per quake) covers the window in all but the most
 // extreme sequences; the list additionally filters to the window
 // itself so the claim stays exact.
