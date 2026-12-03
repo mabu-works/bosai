@@ -72,7 +72,7 @@ export const KIND_LABELS: Record<string, string> = {
   "weather-info": "気象情報",
   "power-outage": "停電情報",
   "telecom-outage": "通信障害",
-  tide: "潮位情報",
+  tide: "潮位観測情報",
   lightning: "雷活動度",
   "fdma-report": "災害被害報",
   "marine-warning": "海上警報",
