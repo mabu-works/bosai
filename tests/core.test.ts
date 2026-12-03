@@ -11,11 +11,13 @@ import {
   coordLabel,
   depthLabel,
   fmtTime,
+  fmtTimeJst,
   formatRound,
   formatTemp,
   haversineKm,
   maxScaleText,
   numOrNull,
+  parseAnyTime,
   parseJmaTime14,
   parseJstTime,
   parseNowcastTargets,
@@ -52,6 +54,26 @@ describe("fmtTime", () => {
   it("formats as M/D HH:MM", () => {
     expect(fmtTime(parseJstTime("2026/11/28 07:05:00"))).toBe("11/28 07:05");
     expect(fmtTime(null)).toBe("");
+  });
+});
+
+describe("fmtTimeJst / parseAnyTime (判断記録 #20)", () => {
+  it("formats in JST even for a UTC instant (the label 日本時間 must be true)", () => {
+    // 2026-12-03T05:56:00Z is 14:56 JST the same day.
+    expect(fmtTimeJst(new Date("2026-12-03T05:56:00.000Z"))).toBe("12/3 14:56");
+    // 2026-11-27T22:05:00Z is 07:05 JST on the 28th (date rolls over).
+    expect(fmtTimeJst(new Date("2026-11-27T22:05:00.000Z"))).toBe("11/28 07:05");
+    expect(fmtTimeJst(null)).toBe("");
+  });
+  it("parses both the JST text form and ISO 8601 to the same instant", () => {
+    const jst = parseAnyTime("2026/11/28 07:05:00");
+    const iso = parseAnyTime("2026-11-27T22:05:00.000Z");
+    expect(jst).not.toBeNull();
+    expect(iso).not.toBeNull();
+    expect(iso!.getTime()).toBe(jst!.getTime());
+    expect(parseAnyTime("not a time")).toBeNull();
+    expect(parseAnyTime(null)).toBeNull();
+    expect(parseAnyTime("")).toBeNull();
   });
 });
 

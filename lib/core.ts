@@ -15,6 +15,15 @@ export const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 export const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
 // 🔄 Dashboard REST recovery interval (SSE is the primary channel).
 export const REFRESH_MS = 30_000;
+// 🌧️ Dashboard radar re-draw interval. The JMA nowcast frames advance
+// every 10 minutes, but the frame lookup is a small JSON and the
+// freshness label is recomputed from nowMs on every render, so a
+// 1-minute cycle keeps both the image and its age honest without
+// hammering the tile servers (判断記録 #20).
+export const RADAR_REFRESH_MS = 60_000;
+// 🌦️ Dashboard forecast re-fetch interval. Open-Meteo model runs are
+// hourly; 10 minutes is well inside that cadence.
+export const FORECAST_REFRESH_MS = 10 * 60_000;
 // 🚨 An EEW banner is shown only within 10 minutes of the event.
 export const EEW_BANNER_WINDOW_MS = 10 * 60_000;
 // 🚨 A tsunami cancellation banner is shown for 6 hours after issue: long
@@ -278,6 +287,37 @@ export function fmtTime(d: Date | null): string {
   if (!d) return "";
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// 🕐 Format a Date as "M/D H:mm" in JST regardless of the viewer's
+// device timezone. fmtTime uses local getters, so labelling its
+// output 「日本時間」 would be a lie on a non-JST device; this
+// variant pins the zone, which is what lets the dashboard's
+// freshness line carry the （日本時間） label truthfully.
+const JST_TIME_FORMAT = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+export function fmtTimeJst(d: Date | null): string {
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const parts = JST_TIME_FORMAT.formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`;
+}
+
+// 🕐 Parse either timestamp dialect the hub emits: the JST text form
+// ("2026/11/30 13:00:00", handled by parseJstTime) or ISO 8601 with an
+// offset (event updatedAt values). Null when neither parses.
+export function parseAnyTime(s: unknown): Date | null {
+  const jst = parseJstTime(s);
+  if (jst) return jst;
+  if (typeof s !== "string" || !s) return null;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 // 🌐 Fetch JSON with a timeout.

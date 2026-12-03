@@ -1,12 +1,17 @@
 "use client";
 
 /* bosai — quake list (past 72 hours): merged records, newest first,
-   each linking to its detail page. */
+   each linking to its detail page. The fetch is sized to the window
+   (QUAKE_LIST_LIMIT raw records) and the merged result is filtered
+   to the window itself, so the 「過去72時間」 heading is exact.
+   Fetch failures land in an error state with retry (判断記録 #20);
+   fetchA2sQuakes throws by contract. */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { fetchA2sQuakes, type MergedQuake } from "@/lib/a2s";
+import { fetchA2sQuakes, QUAKE_LIST_LIMIT, withinQuakeWindow, type MergedQuake } from "@/lib/a2s";
 import { depthLabel, fmtTime, maxScaleText, parseJstTime, quakeKindLabel, showScaleBadge } from "@/lib/core";
+import FetchError from "./FetchError";
 import ScaleBadge from "./ScaleBadge";
 
 function fmtDateTime(s: string): string {
@@ -16,17 +21,27 @@ function fmtDateTime(s: string): string {
 
 export default function QuakesList() {
   const [quakes, setQuakes] = useState<MergedQuake[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchA2sQuakes(undefined, 100).then((list) => {
-      if (!cancelled) setQuakes(list);
-    });
+    setFailed(false);
+    void fetchA2sQuakes(undefined, QUAKE_LIST_LIMIT)
+      .then((list) => {
+        if (cancelled) return;
+        const now = Date.now();
+        setQuakes(list.filter((q) => withinQuakeWindow(q, now)));
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retry]);
 
+  if (failed) return <FetchError message="地震一覧を取得できませんでした。" onRetry={() => setRetry((n) => n + 1)} />;
   if (quakes === null) return <p className="muted">読み込み中…</p>;
   if (quakes.length === 0) return <p className="muted">過去72時間に表示できる地震がありません。</p>;
   return (

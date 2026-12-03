@@ -550,7 +550,7 @@ export function powerOutageItem(v: PowerOutageValue): AdvisoryItem {
   const total = v.totalHouseholdsLabel
     ? `停電戸数: ${v.totalHouseholdsLabel}`
     : v.totalHouseholds !== null
-      ? `停電戸数: 約${v.totalHouseholds.toLocaleString("ja-JP")}軒`
+      ? `停電戸数: 約${v.totalHouseholds.toLocaleString("ja-JP")}戸`
       : null;
   const lines: string[] = [];
   if (v.municipalities.length > 0) lines.push(powerOutageMunicipalityLine(v));

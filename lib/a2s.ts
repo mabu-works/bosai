@@ -669,8 +669,23 @@ export interface LightningValue {
   source: string;
 }
 
+// 🛰 Per-source poll state as reported by GET /v1/status.
+export interface A2sSourceState {
+  lastPollAt?: string | null;
+  lastSuccessAt?: string | null;
+  lastEventAt?: string | null;
+  lastError?: string | null;
+  [name: string]: unknown;
+}
+
 export interface A2sStatus {
+  ok?: boolean;
+  version?: string;
   eewDelivery?: boolean;
+  // 🔢 Retained event counts per kind (plus "total").
+  counts?: Record<string, number>;
+  // 🛰 Per-source poll state, keyed by source id ("river", ...).
+  sources?: Record<string, A2sSourceState>;
   [name: string]: unknown;
 }
 
@@ -1906,6 +1921,75 @@ export function setA2sOnChange(fn: (() => void) | null): void {
   a2sOnChange = typeof fn === "function" ? fn : null;
 }
 
+// ==========================================
+// 🩺 Connection health (判断記録 #20)
+// ==========================================
+// 🩺 The dashboard's A.A.S status line must tell the truth: before
+// this tracking existed it printed 「接続中」 unconditionally, even
+// with the hub down and stale data on screen. The state below is
+// derived from the SSE phase plus the wall-clock time of the last
+// successful A.A.S contact (stream open / stream frame / REST
+// refresh / status fetch — whichever happened most recently).
+export type A2sConnectionState = "connected" | "reconnecting" | "disconnected";
+export type A2sStreamPhase = "idle" | "connecting" | "open" | "closed";
+
+let a2sStreamPhase: A2sStreamPhase = "idle";
+let a2sLastOkAtMs: number | null = null;
+
+// 📡 A successful contact within this window counts as connected
+// even if the stream itself is down (the 30-second REST cycle is a
+// full recovery path on its own).
+export const A2S_CONNECTED_WINDOW_MS = 90_000;
+
+// 🩺 Pure state derivation (kept argument-only so the transitions
+// are unit-testable without an EventSource).
+export function deriveA2sConnectionState(
+  phase: A2sStreamPhase,
+  lastOkAtMs: number | null,
+  nowMs: number
+): A2sConnectionState {
+  if (phase === "open") return "connected";
+  if (lastOkAtMs !== null && nowMs - lastOkAtMs <= A2S_CONNECTED_WINDOW_MS) return "connected";
+  // Not currently connected. A CONNECTING stream is being retried
+  // by EventSource itself; an idle phase with a past success means
+  // REST is the carrier and retries on its cycle. Only a stream
+  // that closed for good, or one that never started and never
+  // succeeded, counts as disconnected.
+  if (phase === "connecting") return "reconnecting";
+  if (phase === "idle") return lastOkAtMs === null ? "disconnected" : "reconnecting";
+  return "disconnected";
+}
+
+// 🩺 The connection state right now.
+export function a2sConnectionState(nowMs: number = Date.now()): A2sConnectionState {
+  return deriveA2sConnectionState(a2sStreamPhase, a2sLastOkAtMs, nowMs);
+}
+
+// 🕐 Wall-clock time of the last successful A.A.S contact (null
+// before the first one).
+export function a2sLastOkAt(): number | null {
+  return a2sLastOkAtMs;
+}
+
+// 🕐 The store's data horizon: the newest event updatedAt applied
+// so far (the dashboard's 「最終更新」). Distinct from a2sLastOkAt —
+// on a quiet day the connection is healthy while this stands still.
+export function a2sDataUpdatedAt(): string | null {
+  return a2sLastUpdatedAt;
+}
+
+function noteA2sOk(): void {
+  a2sLastOkAtMs = Date.now();
+}
+
+function setA2sStreamPhase(phase: A2sStreamPhase): void {
+  if (a2sStreamPhase === phase) return;
+  a2sStreamPhase = phase;
+  // 📌 Phase changes alter the status line even when no event data
+  // changed, so the page must re-render on transitions.
+  if (a2sOnChange) a2sOnChange();
+}
+
 // 🗃 Clear all retained state.
 export function resetA2sStore(): void {
   a2sQuakeRecords.clear();
@@ -1937,6 +2021,8 @@ export function resetA2sStore(): void {
   a2sEewValue = null;
   a2sTsunamiValue = null;
   a2sLastUpdatedAt = null;
+  a2sLastOkAtMs = null;
+  a2sWaterSeeded = false;
 }
 
 // 🚨 The current EEW value (null when none).
@@ -2017,6 +2103,14 @@ export function recentVolcanoes(limit = 10): VolcanoValue[] {
   return [...a2sVolcanoValues.values()]
     .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
     .slice(0, limit);
+}
+
+// 🔢 How many river station records the store currently holds.
+// Compared against the hub's retained count (status.counts.river)
+// this is the dashboard's coverage measure for the river snapshot:
+// below it, alert stations may not have arrived yet (判断記録 #20).
+export function riverRecordCount(): number {
+  return a2sRiverValues.size;
 }
 
 // 🏞️ River stations at or above 氾濫注意水位 (stateSeverity >= 2) —
@@ -2365,12 +2459,24 @@ export async function refreshA2sEvents(config: A2sConfig = loadA2sConfig()): Pro
     for (const ev of [...events].reverse()) {
       if (applyA2sEvent(ev) === "applied") changed = true;
     }
+    noteA2sOk();
     if (changed && a2sOnChange) a2sOnChange();
     return true;
   } catch {
     return false;
   }
 }
+
+// 🏞️ First-load seed state for the water snapshots. Until the seed
+// completes, refreshA2sWaterEvents asks for the hub's full retained
+// set instead of the recent window (判断記録 #20).
+let a2sWaterSeeded = false;
+// 📥 Per-cycle window once seeded: the most recently updated
+// records, which is where state changes land.
+const WATER_REFRESH_LIMIT = 1000;
+// 📥 Seed limit: the hub clamps limit to its store capacity, so a
+// large ask returns the full retained snapshot (river cap 16000).
+const WATER_SEED_LIMIT = 20_000;
 
 // 🏞️ Seed the river / dam / tide snapshots. The hub excludes these kinds
 // from the SSE replay (they are reference records — river/dam ~14k,
@@ -2380,13 +2486,24 @@ export async function refreshA2sEvents(config: A2sConfig = loadA2sConfig()): Pro
 // first; the display accessors pick out the alert-worthy subset
 // (riverAlerts / dischargingDams) or the full table (tideStations).
 // Failures keep the previous state and never throw.
+// 📌 First-load coverage: a 1000-record window over ~14k river
+// stations meant alert stations could take a full hub sweep
+// (~10 minutes) to appear. The hub's REST accepts limit up to its
+// store capacity, so the first successful cycle fetches the whole
+// retained snapshot; later cycles return to the 1000 window. Until
+// the seed lands, the dashboard shows its coverage against the
+// hub's retained count (status.counts.river).
 export async function refreshA2sWaterEvents(config: A2sConfig = loadA2sConfig()): Promise<boolean> {
   if (!config?.enabled) return false;
+  const seeding = !a2sWaterSeeded;
+  const limit = seeding ? WATER_SEED_LIMIT : WATER_REFRESH_LIMIT;
   let ok = false;
   let changed = false;
   for (const kind of ["river", "dam", "tide"] as const) {
     try {
-      const data = (await fetchA2sJson(a2sEventsUrl(config, null, { kind, limit: 1000 }))) as { events?: unknown[] } | null;
+      const data = (await fetchA2sJson(a2sEventsUrl(config, null, { kind, limit }), seeding ? 30_000 : 12_000)) as {
+        events?: unknown[];
+      } | null;
       const events = Array.isArray(data?.events) ? data.events : [];
       // 📌 REST returns newest-first; apply in reverse so the newest
       // observation per station settles last.
@@ -2394,12 +2511,39 @@ export async function refreshA2sWaterEvents(config: A2sConfig = loadA2sConfig())
         if (applyA2sEvent(ev) === "applied") changed = true;
       }
       ok = true;
+      // 📌 The seed counts as done once the river snapshot (the
+      // large kind) has been fetched whole; a failed seed is
+      // retried on the next cycle instead of shrinking the window.
+      if (seeding && kind === "river") a2sWaterSeeded = true;
     } catch {
       // Keep whatever state we already have for this kind.
     }
   }
+  if (ok) noteA2sOk();
   if (changed && a2sOnChange) a2sOnChange();
   return ok;
+}
+
+// 📋 Raw-record fetch size for the quake list / detail pages. The
+// pages present a 72-hour window; at the old limit of 100 raw
+// records, a busy aftershock sequence pushed in-window quakes out
+// of the fetch long before the window ended, while the pages still
+// claimed 72 hours (判断記録 #20). 1000 raw records (several
+// telegrams per quake) covers the window in all but the most
+// extreme sequences; the list additionally filters to the window
+// itself so the claim stays exact.
+export const QUAKE_LIST_LIMIT = 1000;
+// 🕐 The window the quake list presents: the hub's 72-hour retention.
+export const QUAKE_WINDOW_MS = 72 * 60 * 60_000;
+
+// 🕐 Whether a merged quake falls inside the presented 72-hour
+// window at nowMs (60-second future skew, matching the banner
+// rules). Unparseable times are kept — dropping data silently is
+// worse than a borderline inclusion.
+export function withinQuakeWindow(q: { time: string }, nowMs: number): boolean {
+  const t = parseJstTime(q.time)?.getTime() ?? null;
+  if (t === null) return true;
+  return nowMs - t <= QUAKE_WINDOW_MS && t - nowMs <= 60_000;
 }
 
 // 🌋 Fetch quake events and return them merged (used by /quakes and
@@ -2421,10 +2565,12 @@ export async function fetchA2sQuakes(config: A2sConfig = loadA2sConfig(), limit 
 }
 
 // 🛰 Fetch the A2S status through the proxy. Null when disabled; failures
-// throw.
+// throw. A successful fetch also counts as a health contact.
 export async function fetchA2sStatus(config: A2sConfig = loadA2sConfig()): Promise<A2sStatus | null> {
   if (!config?.enabled) return null;
-  return (await fetchA2sJson(`${config.baseUrl}/status`)) as A2sStatus;
+  const status = (await fetchA2sJson(`${config.baseUrl}/status`)) as A2sStatus;
+  noteA2sOk();
+  return status;
 }
 
 // ==========================================
@@ -2450,10 +2596,17 @@ export function startA2sStream(config: A2sConfig = loadA2sConfig()): boolean {
   }
   a2sEventSource = es;
   a2sStreamConfigKey = configKey;
+  setA2sStreamPhase("connecting");
   // 📌 Until `ready`, incoming frames are the connect-time replay.
   let replay = true;
   let replayChanged = false;
+  es.addEventListener("open", () => {
+    setA2sStreamPhase("open");
+    noteA2sOk();
+  });
   es.addEventListener("ready", () => {
+    setA2sStreamPhase("open");
+    noteA2sOk();
     replay = false;
     if (replayChanged) {
       replayChanged = false;
@@ -2469,6 +2622,9 @@ export function startA2sStream(config: A2sConfig = loadA2sConfig()): boolean {
         return;
       }
       if (!ev || ev.kind !== kind) return;
+      // 📌 Any well-formed frame proves the stream is alive, even
+      // one the store then reports as a duplicate.
+      noteA2sOk();
       if (applyA2sEvent(ev) !== "applied") return;
       if (replay) replayChanged = true;
       else if (a2sOnChange) a2sOnChange();
@@ -2478,6 +2634,9 @@ export function startA2sStream(config: A2sConfig = loadA2sConfig()): boolean {
     // 📌 EventSource reconnects automatically; the next connection starts
     // with a replay again, so return to replay mode until `ready`.
     replay = true;
+    // 🩺 readyState 2 (CLOSED) means EventSource gave up; 0
+    // (CONNECTING) means it is retrying on its own.
+    setA2sStreamPhase(es.readyState === 2 ? "closed" : "connecting");
   });
   return true;
 }
@@ -2493,6 +2652,7 @@ export function stopA2sStream(): void {
     a2sEventSource = null;
   }
   a2sStreamConfigKey = "";
+  setA2sStreamPhase("idle");
 }
 
 // ==========================================

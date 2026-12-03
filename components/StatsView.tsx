@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { scaleLabel } from "@/lib/core";
 import { aggregateQuakeStats, fetchHistory, parseHistoryQuake, type HistoryQuake, type QuakeStats } from "@/lib/stats";
+import FetchError from "./FetchError";
 import ScaleBadge from "./ScaleBadge";
 
 const PERIODS = [7, 30, 90];
@@ -16,27 +17,37 @@ export default function StatsView() {
   const [days, setDays] = useState(30);
   const [records, setRecords] = useState<HistoryQuake[] | null>(null);
   const [stats, setStats] = useState<QuakeStats | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     void (async () => {
-      const entries: unknown[] = [];
-      entries.push(...(await fetchHistory(551, 5)));
-      entries.push(...(await fetchHistory(552, 1)));
-      entries.push(...(await fetchHistory(556, 1)));
-      if (cancelled) return;
-      const parsed = entries.map(parseHistoryQuake).filter((q): q is HistoryQuake => q !== null);
-      setRecords(parsed);
+      try {
+        const entries: unknown[] = [];
+        entries.push(...(await fetchHistory(551, 5)));
+        entries.push(...(await fetchHistory(552, 1)));
+        entries.push(...(await fetchHistory(556, 1)));
+        if (cancelled) return;
+        const parsed = entries.map(parseHistoryQuake).filter((q): q is HistoryQuake => q !== null);
+        setRecords(parsed);
+      } catch {
+        // 📌 fetchHistory throws on failure; without this the page
+        // sat on 「集計しています…」 forever (判断記録 #20).
+        if (!cancelled) setFailed(true);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retry]);
 
   useEffect(() => {
     if (records) setStats(aggregateQuakeStats(records, days));
   }, [records, days]);
 
+  if (failed) return <FetchError message="統計データを取得できませんでした。" onRetry={() => setRetry((n) => n + 1)} />;
   if (records === null || stats === null) return <p className="muted">集計しています…</p>;
   return (
     <div>
