@@ -34,7 +34,7 @@ export default function StatsView() {
         setRecords(parsed);
       } catch {
         // 📌 fetchHistory throws on failure; without this the page
-        // sat on 「集計しています…」 forever (判断記録 #20).
+        // sat on 「集計しています…」 forever (判断記録 #21).
         if (!cancelled) setFailed(true);
       }
     })();

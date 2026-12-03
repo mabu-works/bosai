@@ -398,7 +398,7 @@ export default function Dashboard() {
   const [radarFailed, setRadarFailed] = useState(false);
   const radarRef = useRef<HTMLCanvasElement>(null);
   // 📡 Outcome of the latest REST recovery pass, for the quake
-  // panel's error state (判断記録 #20): a failed pass with nothing
+  // panel's error state (判断記録 #21): a failed pass with nothing
   // to show must read as failure, not as endless loading.
   const [a2sFailed, setA2sFailed] = useState(false);
   const [a2sLoaded, setA2sLoaded] = useState(false);
@@ -439,7 +439,7 @@ export default function Dashboard() {
   }, []);
 
   // 🌧️🌦️ Radar and forecast re-fetch cycles while the dashboard
-  // stays open (判断記録 #20): the radar used to be drawn once per
+  // stays open (判断記録 #21): the radar used to be drawn once per
   // point and then froze, freshness label included.
   useEffect(() => {
     const radarTimer = setInterval(() => setRadarCycle((c) => c + 1), RADAR_REFRESH_MS);
@@ -492,7 +492,7 @@ export default function Dashboard() {
   // 🌧️ Radar for the selected point, re-drawn on the radar cycle.
   // The frame's valid time is kept as state and the freshness label
   // is derived at render time from nowMs, so the age advances
-  // instead of freezing at draw time (判断記録 #20).
+  // instead of freezing at draw time (判断記録 #21).
   useEffect(() => {
     let cancelled = false;
     const canvas = radarRef.current;
@@ -629,7 +629,7 @@ export default function Dashboard() {
   const placeForecasts = showEew && eew ? eewLocalForecasts(eew, places) : [];
 
   // 🩺 Truthful connection state and data freshness for the status
-  // line (判断記録 #20): the label follows the SSE phase and the
+  // line (判断記録 #21): the label follows the SSE phase and the
   // last successful contact, and 最終更新 is the store's data
   // horizon — together they separate a quiet day from a dead feed.
   const connState = a2sConnectionState(nowMs);

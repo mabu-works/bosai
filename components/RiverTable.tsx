@@ -2,7 +2,7 @@
 
 /* bosai — RiverTable: river master data (via the A.A.S proxy) summarised
    to line/point counts per river — the raw geometry is never rendered.
-   Fetch failures land in an error state with retry (判断記録 #20);
+   Fetch failures land in an error state with retry (判断記録 #21);
    fetchJson throws by contract. */
 
 import { useEffect, useState } from "react";

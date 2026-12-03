@@ -4,7 +4,7 @@
    each linking to its detail page. The fetch is sized to the window
    (QUAKE_LIST_LIMIT raw records) and the merged result is filtered
    to the window itself, so the 「過去72時間」 heading is exact.
-   Fetch failures land in an error state with retry (判断記録 #20);
+   Fetch failures land in an error state with retry (判断記録 #21);
    fetchA2sQuakes throws by contract. */
 
 import { useEffect, useState } from "react";

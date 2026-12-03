@@ -44,7 +44,7 @@ export default function StationTable({ url, columns }: { url: string; columns: S
       })
       .catch(() => {
         // 📌 fetchJson throws on HTTP errors; without this the page
-        // sat on 「読み込み中…」 forever (判断記録 #20).
+        // sat on 「読み込み中…」 forever (判断記録 #21).
         if (!cancelled) setFailed(true);
       });
     return () => {
