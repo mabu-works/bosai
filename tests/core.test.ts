@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  cappedItems,
   GRADE_LABELS,
   TSUNAMI_LABELS,
   TSUNAMI_TERMS,
@@ -435,6 +436,25 @@ describe("parseNowcastTargets / radarFreshness", () => {
     const stale = radarFreshness(new Date(now - 30 * 60_000), now);
     expect(stale.stale).toBe(true);
     expect(radarFreshness(null, now).text).toBe("");
+  });
+});
+
+describe("cappedItems (判断記録 #22)", () => {
+  const items = [1, 2, 3, 4, 5, 6, 7];
+  it("shows everything when no limit is set (alert-grade sections)", () => {
+    expect(cappedItems(items, undefined, false)).toEqual({ shown: items, hiddenCount: 0 });
+    expect(cappedItems(items, undefined, true)).toEqual({ shown: items, hiddenCount: 0 });
+  });
+  it("shows everything when the list fits the limit", () => {
+    expect(cappedItems(items, 7, false)).toEqual({ shown: items, hiddenCount: 0 });
+    expect(cappedItems(items, 20, false)).toEqual({ shown: items, hiddenCount: 0 });
+  });
+  it("caps a collapsed bulk section to the newest items and counts the hidden rest", () => {
+    expect(cappedItems(items, 5, false)).toEqual({ shown: [1, 2, 3, 4, 5], hiddenCount: 2 });
+    expect(cappedItems(items, 20, false)).toEqual({ shown: items, hiddenCount: 0 });
+  });
+  it("expanding reveals the full list", () => {
+    expect(cappedItems(items, 5, true)).toEqual({ shown: items, hiddenCount: 0 });
   });
 });
 
