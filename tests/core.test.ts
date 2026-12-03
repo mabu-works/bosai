@@ -453,6 +453,11 @@ describe("cappedItems (判断記録 #22)", () => {
     expect(cappedItems(items, 5, false)).toEqual({ shown: [1, 2, 3, 4, 5], hiddenCount: 2 });
     expect(cappedItems(items, 20, false)).toEqual({ shown: items, hiddenCount: 0 });
   });
+  it("caps the 20-item group (power-outage / telecom / lightning / dam discharge) at 20", () => {
+    const many = Array.from({ length: 25 }, (_, i) => i + 1);
+    expect(cappedItems(many, 20, false)).toEqual({ shown: many.slice(0, 20), hiddenCount: 5 });
+    expect(cappedItems(many, 20, true)).toEqual({ shown: many, hiddenCount: 0 });
+  });
   it("expanding reveals the full list", () => {
     expect(cappedItems(items, 5, true)).toEqual({ shown: items, hiddenCount: 0 });
   });
