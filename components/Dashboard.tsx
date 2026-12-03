@@ -1165,7 +1165,7 @@ export default function Dashboard() {
       <AdvisorySection title="火山情報" items={volcanoes.map(volcanoAdvisoryItem)} />
       <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
       <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
-      <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} />
+      <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} limit={20} />
       {riverPartial ? (
         <p className="muted">
           河川データは取得途中です（{riverApplied.toLocaleString("ja-JP")} / {riverTotal.toLocaleString("ja-JP")}{" "}
