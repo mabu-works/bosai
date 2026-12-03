@@ -1,28 +1,38 @@
 /* Tests: family unification stage 3 — every hub kind validates,
    converts, is retained, and renders with the bot's label canon.
-   Fixtures are shaped from the hub's event types
-   (aegis-alert-system src/types.ts) and its converter tests. */
+   Fixtures for the original kinds are shaped from the hub's event
+   types (aegis-alert-system src/types.ts) and its converter tests;
+   the DESIGN #20 parity kinds use real payloads captured from the
+   live hub through bosai's own proxy on 2026-12-03. */
 
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   A2S_EVENT_KINDS,
   a2sDamToValue,
   a2sEvacuationToValue,
+  a2sFdmaReportToValue,
   a2sFloodToValue,
+  a2sForecastToValue,
   a2sHeatToValue,
+  a2sLightningToValue,
   a2sLinearRainToValue,
+  a2sMarineForecastToValue,
+  a2sMarineWarningToValue,
+  a2sOutlookToValue,
   a2sPowerOutageToValue,
   a2sQuakeAdvisoryToValue,
   a2sRecordRainToValue,
   a2sRiverToValue,
   a2sSedimentToValue,
   a2sTelecomOutageToValue,
+  a2sTideToValue,
   a2sTornadoToValue,
   a2sVolcanoToValue,
   a2sWeatherInfoToValue,
   activeEvacuations,
   activeFloods,
   activeHeatAlerts,
+  activeLightning,
   activePowerOutages,
   activeSediments,
   activeTelecomOutages,
@@ -30,13 +40,19 @@ import {
   dischargingDams,
   isA2sEvent,
   parseA2sConfig,
+  recentFdmaReports,
+  recentForecasts,
   recentLiftedEvacuations,
+  recentMarineForecasts,
+  recentMarineWarnings,
+  recentOutlooks,
   recentQuakeAdvisories,
   recentVolcanoes,
   recentWeatherInfos,
   refreshA2sWaterEvents,
   resetA2sStore,
   riverAlerts,
+  tideStations,
 } from "@/lib/a2s";
 import {
   KIND_LABELS,
@@ -47,9 +63,20 @@ import {
   evacuationLevelLabel,
   evacuationSourceLabel,
   evacuationTitle,
+  fdmaFigure,
   floodAdvisoryItem,
   floodColor,
+  forecastCategoryLabel,
+  forecastItem,
   heatColor,
+  lightningColor,
+  lightningItem,
+  lightningMunicipalityLine,
+  marineForecastItem,
+  marineWarningCategoryLabel,
+  marineWarningItem,
+  outlookCategoryLabel,
+  outlookItem,
   powerOutageItem,
   powerOutageMunicipalityLine,
   powerOutageTransitionLabel,
@@ -61,6 +88,8 @@ import {
   telecomOutageAreaLine,
   telecomOutageItem,
   telecomOutageStatusLabel,
+  tideStandardStateColor,
+  tideStandardStateLabel,
   riverColor,
   riverThresholdLine,
   volcanoColor,
@@ -383,16 +412,872 @@ const fixtures: Record<string, Record<string, unknown>> = {
     time: "2026-09-21T06:00:00+09:00",
     sourceUrl: "https://www.docomo.ne.jp/info/outage/",
   },
+  // forecast: real payload captured 2026-12-03 via /api/a2s/events?kind=forecast
+  "forecast": {
+    kind: "forecast",
+    key: "forecast:VPFD51:福島地方気象台:2026-12-03T14:00:00+09:00",
+    category: "daily",
+    office: "福島地方気象台",
+    title: "福島県府県天気予報",
+    areas: [
+      "中通り",
+      "浜通り",
+      "会津"
+    ],
+    reportDatetime: "2026-12-03T14:00:00+09:00",
+    time: "2026-12-03T14:00:00+09:00",
+    targetDateTime: "2026-12-03T14:00:00+09:00",
+    validUntil: null,
+    headline: "福島県府県天気予報",
+    text: "",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T04:48:31.846Z"
+  },
+  // outlook: real payload captured 2026-12-03 via /api/a2s/events?kind=outlook
+  "outlook": {
+    kind: "outlook",
+    key: "outlook:VPCK50:沖縄気象台:2026-12-03T14:30:00+09:00",
+    category: "seasonal",
+    office: "沖縄気象台",
+    title: "沖縄地方１か月予報",
+    areas: [
+      "沖縄地方"
+    ],
+    reportDatetime: "2026-12-03T14:30:00+09:00",
+    time: "2026-12-03T14:30:00+09:00",
+    targetDateTime: "2026-12-05T00:00:00+09:00",
+    validUntil: null,
+    headline: "期間の前半は、気温がかなり高くなる見込みです。",
+    text: "平均気温は、高い確率８０％です。\n１週目は、高い確率８０％です。\n２週目は、高い確率７０％です。\n３～４週目は、高い確率６０％です。\n１か月予報：毎週木曜日　１４時３０分　次回は１２月１０日\n３か月予報：１２月２２日（火）　１４時",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T05:12:46.505Z"
+  },
+  // marine-warning: real payload captured 2026-12-03 via /api/a2s/events?kind=marine-warning
+  "marine-warning": {
+    kind: "marine-warning",
+    key: "marine-warning:VPCU51:函館地方気象台:2026-12-03T14:35:00+09:00",
+    category: "local",
+    office: "函館地方気象台",
+    title: "函館海上気象",
+    areas: [
+      "北海道東方海上",
+      "釧路沖",
+      "日高沖",
+      "檜山津軽沖",
+      "津軽海峡"
+    ],
+    warnings: [
+      {
+        name: "海上暴風警報",
+        code: "22",
+        areas: [
+          "北海道東方海上"
+        ]
+      },
+      {
+        name: "海上強風警報",
+        code: "21",
+        areas: [
+          "釧路沖"
+        ]
+      },
+      {
+        name: "海上強風警報",
+        code: "21",
+        areas: [
+          "日高沖"
+        ]
+      },
+      {
+        name: "海上強風警報",
+        code: "21",
+        areas: [
+          "檜山津軽沖"
+        ]
+      },
+      {
+        name: "海上強風警報",
+        code: "21",
+        areas: [
+          "津軽海峡"
+        ]
+      },
+      {
+        name: "海上濃霧警報",
+        code: "11",
+        areas: [
+          "北海道東方海上"
+        ]
+      },
+      {
+        name: "海上濃霧警報",
+        code: "11",
+        areas: [
+          "釧路沖"
+        ]
+      },
+      {
+        name: "海上濃霧警報",
+        code: "11",
+        areas: [
+          "日高沖"
+        ]
+      },
+      {
+        name: "海上濃霧警報",
+        code: "11",
+        areas: [
+          "檜山津軽沖"
+        ]
+      }
+    ],
+    reportDatetime: "2026-12-03T14:35:00+09:00",
+    time: "2026-12-03T14:35:00+09:00",
+    validUntil: "2026-12-04T12:00:00+09:00",
+    headline: "海上暴風警報（北海道東方海上）、海上強風警報（釧路沖、日高沖、檜山津軽沖、津軽海峡）、海上濃霧警報（北海道東方海上、釧路沖、日高沖、檜山津軽沖）",
+    text: "",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T05:36:50.815Z"
+  },
+  // marine-forecast: real payload captured 2026-12-03 via /api/a2s/events?kind=marine-forecast
+  "marine-forecast": {
+    kind: "marine-forecast",
+    key: "marine-forecast:VPCY51:鹿児島地方気象台:2026-12-03T07:00:00+09:00",
+    office: "鹿児島地方気象台",
+    title: "鹿児島海上気象",
+    areas: [
+      "日向灘",
+      "鹿児島海域",
+      "奄美海域",
+      "九州南方海上及び日向灘"
+    ],
+    warnings: [],
+    reportDatetime: "2026-12-03T07:00:00+09:00",
+    time: "2026-12-03T07:00:00+09:00",
+    targetDateTime: "2026-12-03T07:00:00+09:00",
+    validUntil: null,
+    headline: "鹿児島海上気象",
+    text: "",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T04:43:47.740Z"
+  },
+  // fdma-report: real payload captured 2026-12-03 via /api/a2s/events?kind=fdma-report
+  "fdma-report": {
+    kind: "fdma-report",
+    key: "fdma-report:20260427tokatijishin",
+    stem: "20260427tokatijishin",
+    title: "十勝地方南部を震源とする地震による被害及び消防機関等の対応状況（第6報）",
+    titleCore: "十勝地方南部を震源とする地震による被害及び消防機関等の対応状況",
+    reportNo: 6,
+    publishedAt: "2026-05-07T14:00:00+09:00",
+    issuer: "消防庁応急対策室",
+    areas: [
+      "北海道"
+    ],
+    damage: {
+      prefectures: [
+        {
+          name: "北海道",
+          deaths: null,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: null,
+          injuredMinor: 1,
+          injuredTotal: 1,
+          humanTotal: 1,
+          housesDestroyed: null,
+          housesHalfDestroyed: null,
+          housesFloodAbove: null,
+          housesFloodBelow: null,
+          housesPartial: null,
+          housesTotal: null
+        }
+      ],
+      total: {
+        name: "合計",
+        deaths: null,
+        deathsRelated: null,
+        missing: null,
+        injuredSerious: null,
+        injuredMinor: 1,
+        injuredTotal: 1,
+        humanTotal: 1,
+        housesDestroyed: null,
+        housesHalfDestroyed: null,
+        housesFloodAbove: null,
+        housesFloodBelow: null,
+        housesPartial: null,
+        housesTotal: null
+      }
+    },
+    evacuation: {
+      note: null,
+      prefectures: [],
+      total: null
+    },
+    hq: [],
+    time: "2026-05-07T14:00:00+09:00",
+    sourceUrl: "https://www.fdma.go.jp/disaster/info/items/20260427tokatijishin6.pdf",
+    source: "fdma",
+    sources: [
+      "fdma"
+    ],
+    updatedAt: "2026-12-03T05:45:59.811Z"
+  },
+  // tide: real payload captured 2026-12-03 via /api/a2s/events?kind=tide
+  "tide": {
+    kind: "tide",
+    key: "tide:124533",
+    stationCode: "124533",
+    stationName: "千葉",
+    operatorType: "jcg",
+    operatorName: "海上保安庁",
+    address: "千葉県 市原市 五井",
+    lat: 35.56806,
+    lon: 140.04556,
+    cityCode: "1221900",
+    cityName: "市原市",
+    warningAreaCode: "12001100",
+    standardLevel4Cm: 310,
+    standardLevel5Cm: 340,
+    standardState: "below",
+    observedAt: "2026-12-03T05:24:45.000Z",
+    levelCm: 24,
+    astroCm: 29,
+    departureCm: -5,
+    maxLevelCm: 37,
+    maxDepartureCm: -5,
+    time: "2026-12-03T05:24:45.000Z",
+    sourceUrl: "https://www.jma.go.jp/bosai/tidelevel/data/tide/tide_obs_20261203_124533.json",
+    source: "jma",
+    sources: [
+      "jma"
+    ],
+    updatedAt: "2026-12-03T05:45:58.031Z"
+  },
+  // lightning: real payload captured 2026-12-03 via /api/a2s/events?kind=lightning
+  "lightning": {
+    kind: "lightning",
+    key: "lightning:31",
+    prefCode: "31",
+    prefName: "鳥取県",
+    maxLevel: 1,
+    maxLevelName: "雷可能性あり",
+    municipalities: [
+      {
+        code: "31201",
+        name: "鳥取市",
+        maxLevel: 1,
+        meshCount: 10
+      }
+    ],
+    meshCount: 10,
+    levelCounts: {
+      "1": 10
+    },
+    baseTime: "2026-12-03T05:40:00.000Z",
+    validTime: "2026-12-03T05:40:00.000Z",
+    forecast: false,
+    released: false,
+    time: "2026-12-03T05:40:00.000Z",
+    sourceUrl: "https://www.jma.go.jp/bosai/nowc/#elements:thns",
+    source: "jma-nowcast",
+    sources: [
+      "jma-nowcast"
+    ],
+    updatedAt: "2026-12-03T05:43:49.745Z"
+  },
+};
+
+// 📦 Real-payload variants for the parity kinds (category /
+// richness coverage beyond the one-per-kind fixtures above).
+const parityFixtures: Record<string, Record<string, unknown>> = {
+  // forecast-overview: real payload captured 2026-12-03 via /api/a2s/events?kind=forecast
+  "forecast-overview": {
+    kind: "forecast",
+    key: "forecast:VPFG50:網走地方気象台:2026-12-03T10:45:00+09:00",
+    category: "overview",
+    office: "網走地方気象台",
+    title: "天気概況",
+    areas: [],
+    reportDatetime: "2026-12-03T10:45:00+09:00",
+    time: "2026-12-03T10:45:00+09:00",
+    targetDateTime: "2026-12-03T10:45:00+09:00",
+    validUntil: null,
+    headline: "天気概況",
+    text: "北海道付近は、３日は日本海から前線を伴った低気圧が近づき、急速に発達しながら夜にかけて釧路沖へ進むでしょう。４日は西高東低の気圧配置となり、夜には日本海から前線を伴った低気圧が近づく見込みです。このため、３日は大気の状態が不安定で、４日にかけて気圧の傾きが大きくなるでしょう。\n\n　網走・北見・紋別地方の３日９時の天気は、おおむね曇りとなっています。\n\n　３日は、雪で、網走・紋別地方ではふぶく所があるでしょう。\n\n　４日は、曇り一時雪で、網走・紋別地方ではふぶく所がある見込みです。\n\n　海の波の高さは、３日は、網走地方は２メートルのち１．５メートルとやや高く、紋別地方は１メートルでしょう。４日は、網走地方は２メートルのち３メートルと高くなり、紋別地方は１．５メートルのち２．５メートルとやや高い見込みです。",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T04:43:46.789Z"
+  },
+  // outlook-possibility: real payload captured 2026-12-03 via /api/a2s/events?kind=outlook
+  "outlook-possibility": {
+    kind: "outlook",
+    key: "outlook:VPFW60:甲府地方気象台:2026-12-03T11:00:00+09:00",
+    category: "possibility",
+    office: "甲府地方気象台",
+    title: "山梨県早期注意情報（明々後日以降）",
+    areas: [
+      "山梨県"
+    ],
+    reportDatetime: "2026-12-03T11:00:00+09:00",
+    time: "2026-12-03T11:00:00+09:00",
+    targetDateTime: "2026-12-05T00:00:00+09:00",
+    validUntil: null,
+    headline: "山梨県早期注意情報（明々後日以降）",
+    text: "",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T04:43:46.785Z"
+  },
+  // marine-warning-general: real payload captured 2026-12-03 via /api/a2s/events?kind=marine-warning
+  "marine-warning-general": {
+    kind: "marine-warning",
+    key: "marine-warning:VPZU54:気象庁本庁:2026-12-03T11:30:00+09:00",
+    category: "general",
+    office: "気象庁本庁",
+    title: "全般海上警報",
+    areas: [
+      "低気圧",
+      "日本海",
+      "黄海",
+      "東シナ海",
+      "南シナ海北部",
+      "緯度経度領域",
+      "オホーツク海",
+      "カムチャツカの東"
+    ],
+    warnings: [
+      {
+        name: "海上暴風警報",
+        code: "22",
+        areas: [
+          "低気圧"
+        ]
+      },
+      {
+        name: "海上強風警報",
+        code: "21",
+        areas: [
+          "低気圧"
+        ]
+      },
+      {
+        name: "海上濃霧警報",
+        code: "11",
+        areas: [
+          "日本海",
+          "黄海",
+          "東シナ海",
+          "南シナ海北部"
+        ]
+      },
+      {
+        name: "海上濃霧警報",
+        code: "11",
+        areas: [
+          "緯度経度領域"
+        ]
+      },
+      {
+        name: "海上着氷警報",
+        code: "10",
+        areas: [
+          "オホーツク海",
+          "日本海"
+        ]
+      },
+      {
+        name: "海上着氷警報",
+        code: "10",
+        areas: [
+          "カムチャツカの東"
+        ]
+      }
+    ],
+    reportDatetime: "2026-12-03T11:30:00+09:00",
+    time: "2026-12-03T11:30:00+09:00",
+    validUntil: "2026-12-04T09:00:00+09:00",
+    headline: "海上暴風警報（低気圧）、海上強風警報（低気圧）、海上濃霧警報（日本海、黄海、東シナ海、南シナ海北部、緯度経度領域）、海上着氷警報（オホーツク海、日本海、カムチャツカの東）",
+    text: "所々濃い霧のため見通しが悪くなっている\n並の着氷となるおそれがある\n弱い着氷となるおそれがある",
+    source: "jma-xml",
+    sources: [
+      "jma-xml"
+    ],
+    updatedAt: "2026-12-03T04:43:47.747Z"
+  },
+  // fdma-report-rich: real payload captured 2026-12-03 via /api/a2s/events?kind=fdma-report
+  "fdma-report-rich": {
+    kind: "fdma-report",
+    key: "fdma-report:20260918taihuu25gou",
+    stem: "20260918taihuu25gou",
+    title: "令和8年台風第25号、第26号及び前線による大雨被害及び消防機関等の対応状況（第26報）",
+    titleCore: "令和8年台風第25号、第26号及び前線による大雨被害及び消防機関等の対応状況",
+    reportNo: 26,
+    publishedAt: "2026-11-10T17:00:00+09:00",
+    issuer: "消防庁応急対策室",
+    areas: [
+      "茨城県",
+      "埼玉県",
+      "千葉県",
+      "東京都",
+      "神奈川県",
+      "熊本県",
+      "宮崎県",
+      "沖縄県"
+    ],
+    damage: {
+      prefectures: [
+        {
+          name: "茨城県",
+          deaths: null,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: null,
+          injuredMinor: 2,
+          injuredTotal: 2,
+          humanTotal: 2,
+          housesDestroyed: null,
+          housesHalfDestroyed: null,
+          housesFloodAbove: 2,
+          housesFloodBelow: 40,
+          housesPartial: 3,
+          housesTotal: 45
+        },
+        {
+          name: "埼玉県",
+          deaths: null,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: null,
+          injuredMinor: null,
+          injuredTotal: null,
+          humanTotal: null,
+          housesDestroyed: null,
+          housesHalfDestroyed: null,
+          housesFloodAbove: null,
+          housesFloodBelow: 1,
+          housesPartial: null,
+          housesTotal: 1
+        },
+        {
+          name: "千葉県",
+          deaths: 10,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: 4,
+          injuredMinor: 33,
+          injuredTotal: 37,
+          humanTotal: 47,
+          housesDestroyed: 115,
+          housesHalfDestroyed: 849,
+          housesFloodAbove: 395,
+          housesFloodBelow: 1241,
+          housesPartial: 839,
+          housesTotal: 3439
+        },
+        {
+          name: "東京都",
+          deaths: null,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: null,
+          injuredMinor: null,
+          injuredTotal: null,
+          humanTotal: null,
+          housesDestroyed: null,
+          housesHalfDestroyed: null,
+          housesFloodAbove: 3,
+          housesFloodBelow: 1,
+          housesPartial: 2,
+          housesTotal: 6
+        },
+        {
+          name: "神奈川県",
+          deaths: 5,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: 3,
+          injuredMinor: 8,
+          injuredTotal: 11,
+          humanTotal: 16,
+          housesDestroyed: 17,
+          housesHalfDestroyed: 21,
+          housesFloodAbove: 1,
+          housesFloodBelow: 27,
+          housesPartial: 86,
+          housesTotal: 152
+        },
+        {
+          name: "熊本県",
+          deaths: 1,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: null,
+          injuredMinor: null,
+          injuredTotal: null,
+          humanTotal: 1,
+          housesDestroyed: null,
+          housesHalfDestroyed: null,
+          housesFloodAbove: null,
+          housesFloodBelow: null,
+          housesPartial: null,
+          housesTotal: null
+        },
+        {
+          name: "宮崎県",
+          deaths: 1,
+          deathsRelated: null,
+          missing: null,
+          injuredSerious: null,
+          injuredMinor: 1,
+          injuredTotal: 1,
+          humanTotal: 2,
+          housesDestroyed: null,
+          housesHalfDestroyed: null,
+          housesFloodAbove: null,
+          housesFloodBelow: 1,
+          housesPartial: 2,
+          housesTotal: 3
+        }
+      ],
+      total: {
+        name: "合計",
+        deaths: 17,
+        deathsRelated: null,
+        missing: null,
+        injuredSerious: 7,
+        injuredMinor: 44,
+        injuredTotal: 51,
+        humanTotal: 68,
+        housesDestroyed: 132,
+        housesHalfDestroyed: 870,
+        housesFloodAbove: 401,
+        housesFloodBelow: 1311,
+        housesPartial: 932,
+        housesTotal: 3646
+      }
+    },
+    evacuation: {
+      note: null,
+      prefectures: [
+        {
+          name: "千葉県",
+          emergencyMunicipalities: null,
+          emergencyHouseholds: null,
+          emergencyPersons: null,
+          instructionMunicipalities: 10,
+          instructionHouseholds: 464,
+          instructionPersons: 996
+        },
+        {
+          name: "神奈川県",
+          emergencyMunicipalities: null,
+          emergencyHouseholds: null,
+          emergencyPersons: null,
+          instructionMunicipalities: 1,
+          instructionHouseholds: 16,
+          instructionPersons: 17
+        }
+      ],
+      total: {
+        name: "合計",
+        emergencyMunicipalities: null,
+        emergencyHouseholds: null,
+        emergencyPersons: null,
+        instructionMunicipalities: 20,
+        instructionHouseholds: 480,
+        instructionPersons: 1013
+      }
+    },
+    hq: [
+      {
+        prefecture: "千葉県",
+        body: "災害対策本部",
+        established: {
+          text: "9月21日12時30分",
+          atIso: "2026-09-21T12:30:00+09:00"
+        },
+        abolished: {
+          text: "10月21日16時39分",
+          atIso: "2026-10-21T16:39:00+09:00"
+        }
+      },
+      {
+        prefecture: "東京都",
+        body: "対策本部",
+        established: {
+          text: "9月21日11時0分",
+          atIso: "2026-09-21T11:00:00+09:00"
+        },
+        abolished: {
+          text: "10月14日14時0分",
+          atIso: "2026-10-14T14:00:00+09:00"
+        }
+      },
+      {
+        prefecture: "神奈川県",
+        body: "災害対策本部",
+        established: {
+          text: "9月21日16時30分",
+          atIso: "2026-09-21T16:30:00+09:00"
+        },
+        abolished: {
+          text: "10月2日18時0分",
+          atIso: "2026-10-02T18:00:00+09:00"
+        }
+      },
+      {
+        prefecture: "沖縄県",
+        body: "災害対策本部",
+        established: {
+          text: "9月25日13時0分",
+          atIso: "2026-09-25T13:00:00+09:00"
+        },
+        abolished: {
+          text: "9月28日17時15分",
+          atIso: "2026-09-28T17:15:00+09:00"
+        }
+      }
+    ],
+    time: "2026-11-10T17:00:00+09:00",
+    sourceUrl: "https://www.fdma.go.jp/disaster/info/items/20260918taihuu25gou26.pdf",
+    source: "fdma",
+    sources: [
+      "fdma"
+    ],
+    updatedAt: "2026-12-03T05:45:59.807Z"
+  },
+  // tide-warning: real payload captured 2026-12-03 via /api/a2s/events?kind=tide
+  "tide-warning": {
+    kind: "tide",
+    key: "tide:188121",
+    stationCode: "188121",
+    stationName: "南風泊",
+    operatorType: "phb",
+    operatorName: "港湾局",
+    address: "山口県 下関市 彦島西山町３丁目",
+    lat: 33.94833,
+    lon: 130.87694,
+    cityCode: "3520100",
+    cityName: "下関市",
+    warningAreaCode: "35001110",
+    standardLevel4Cm: 210,
+    standardLevel5Cm: 260,
+    standardState: "above-level4",
+    observedAt: "2026-12-03T05:24:30.000Z",
+    levelCm: 217,
+    astroCm: 6,
+    departureCm: 211,
+    maxLevelCm: 218,
+    maxDepartureCm: 235,
+    time: "2026-12-03T05:24:30.000Z",
+    sourceUrl: "https://www.jma.go.jp/bosai/tidelevel/data/tide/tide_obs_20261203_188121.json",
+    source: "jma",
+    sources: [
+      "jma"
+    ],
+    updatedAt: "2026-12-03T05:45:58.031Z"
+  },
+  // lightning-wide: real payload captured 2026-12-03 via /api/a2s/events?kind=lightning
+  "lightning-wide": {
+    kind: "lightning",
+    key: "lightning:28",
+    prefCode: "28",
+    prefName: "兵庫県",
+    maxLevel: 1,
+    maxLevelName: "雷可能性あり",
+    municipalities: [
+      {
+        code: "28105",
+        name: "神戸市兵庫区",
+        maxLevel: 1,
+        meshCount: 5
+      },
+      {
+        code: "28109",
+        name: "神戸市北区",
+        maxLevel: 1,
+        meshCount: 21
+      },
+      {
+        code: "28110",
+        name: "神戸市中央区",
+        maxLevel: 1,
+        meshCount: 6
+      },
+      {
+        code: "28201",
+        name: "姫路市",
+        maxLevel: 1,
+        meshCount: 22
+      },
+      {
+        code: "28209",
+        name: "豊岡市",
+        maxLevel: 1,
+        meshCount: 14
+      },
+      {
+        code: "28210",
+        name: "加古川市",
+        maxLevel: 1,
+        meshCount: 8
+      },
+      {
+        code: "28213",
+        name: "西脇市",
+        maxLevel: 1,
+        meshCount: 1
+      },
+      {
+        code: "28216",
+        name: "高砂市",
+        maxLevel: 1,
+        meshCount: 9
+      },
+      {
+        code: "28219",
+        name: "三田市",
+        maxLevel: 1,
+        meshCount: 20
+      },
+      {
+        code: "28220",
+        name: "加西市",
+        maxLevel: 1,
+        meshCount: 4
+      },
+      {
+        code: "28221",
+        name: "丹波篠山市",
+        maxLevel: 1,
+        meshCount: 14
+      },
+      {
+        code: "28223",
+        name: "丹波市",
+        maxLevel: 1,
+        meshCount: 11
+      },
+      {
+        code: "28225",
+        name: "朝来市",
+        maxLevel: 1,
+        meshCount: 34
+      },
+      {
+        code: "28227",
+        name: "宍粟市",
+        maxLevel: 1,
+        meshCount: 2
+      },
+      {
+        code: "28229",
+        name: "たつの市",
+        maxLevel: 1,
+        meshCount: 3
+      },
+      {
+        code: "28365",
+        name: "多可町",
+        maxLevel: 1,
+        meshCount: 6
+      },
+      {
+        code: "28442",
+        name: "市川町",
+        maxLevel: 1,
+        meshCount: 2
+      },
+      {
+        code: "28443",
+        name: "福崎町",
+        maxLevel: 1,
+        meshCount: 4
+      },
+      {
+        code: "28446",
+        name: "神河町",
+        maxLevel: 1,
+        meshCount: 9
+      }
+    ],
+    meshCount: 189,
+    levelCounts: {
+      "1": 189
+    },
+    baseTime: "2026-12-03T05:40:00.000Z",
+    validTime: "2026-12-03T05:40:00.000Z",
+    forecast: false,
+    released: false,
+    time: "2026-12-03T05:40:00.000Z",
+    sourceUrl: "https://www.jma.go.jp/bosai/nowc/#elements:thns",
+    source: "jma-nowcast",
+    sources: [
+      "jma-nowcast"
+    ],
+    updatedAt: "2026-12-03T05:43:49.745Z"
+  },
 };
 
 // ==========================================
-// 🚫 No silent discard: all 19 kinds survive validation + store
+// 🚫 No silent discard: all 26 kinds survive validation + store
 // ==========================================
+// 📌 The hub's EVENT_KINDS (aegis-alert-system src/types.ts) is
+// the single truth for the kind set; bosai's subscription list
+// must equal it exactly, in the hub's order.
+const HUB_EVENT_KINDS = [
+  "quake",
+  "eew",
+  "tsunami",
+  "warning",
+  "typhoon",
+  "flood",
+  "sediment",
+  "tornado",
+  "record-rain",
+  "linear-rain",
+  "volcano",
+  "river",
+  "dam",
+  "heat",
+  "evacuation",
+  "quake-advisory",
+  "weather-info",
+  "power-outage",
+  "telecom-outage",
+  "tide",
+  "lightning",
+  "fdma-report",
+  "marine-warning",
+  "marine-forecast",
+  "forecast",
+  "outlook",
+];
+
 describe("no silent discard (stage 3 + coverage expansion)", () => {
   beforeEach(() => resetA2sStore());
 
-  it("covers exactly the hub's 19 kinds", () => {
-    expect(A2S_EVENT_KINDS).toHaveLength(19);
+  it("covers exactly the hub's 26 kinds", () => {
+    expect(A2S_EVENT_KINDS).toHaveLength(26);
+    expect([...A2S_EVENT_KINDS]).toEqual(HUB_EVENT_KINDS);
     expect(Object.keys(fixtures).sort()).toEqual([...A2S_EVENT_KINDS].sort());
   });
 
@@ -414,6 +1299,13 @@ describe("no silent discard (stage 3 + coverage expansion)", () => {
     expect(isA2sEvent({ kind: "telecom-outage", key: "x", carrier: "docomo", carrierName: "NTTドコモ", areas: [] })).toBe(false); // status missing
     expect(isA2sEvent({ kind: "telecom-outage", key: "x", carrier: "au", carrierName: "au", areas: [], status: "down" })).toBe(false); // unknown carrier
     expect(isA2sEvent({ kind: "telecom-outage", key: "x", carrier: "docomo", carrierName: "NTTドコモ", areas: [], status: "ongoing" })).toBe(false); // power-outage status vocabulary does not apply
+    expect(isA2sEvent({ kind: "tide", key: "x", stationCode: "1", stationName: "千葉" })).toBe(false); // observedAt / levelCm missing
+    expect(isA2sEvent({ kind: "lightning", key: "x", prefCode: "31", prefName: "鳥取県", maxLevel: 1, municipalities: [] })).toBe(false); // released missing
+    expect(isA2sEvent({ kind: "fdma-report", key: "x", stem: "s", title: "t", reportNo: 1, publishedAt: "p" })).toBe(false); // damage table missing
+    expect(isA2sEvent({ kind: "marine-warning", key: "x", category: "local", title: "t" })).toBe(false); // warnings / reportDatetime missing
+    expect(isA2sEvent({ kind: "marine-forecast", key: "x", title: "t", warnings: [] })).toBe(false); // reportDatetime missing
+    expect(isA2sEvent({ kind: "forecast", key: "x", category: "daily" })).toBe(false); // title / reportDatetime missing
+    expect(isA2sEvent({ kind: "outlook", key: "x", title: "t", reportDatetime: "2026-12-03T14:30:00+09:00" })).toBe(false); // category missing
     expect(isA2sEvent({ kind: "unknown-kind", key: "x" })).toBe(false);
     expect(applyA2sEvent({ kind: "flood", key: "x" })).toBe("invalid");
   });
@@ -562,19 +1454,19 @@ describe("store semantics (stage 3 kinds)", () => {
 });
 
 // ==========================================
-// 🏞️ Water data path: river / dam are seeded by kind queries
-// (the hub excludes them from the SSE replay)
+// 🏞️ Water data path: river / dam / tide are seeded by kind
+// queries (the hub excludes them from the SSE replay)
 // ==========================================
 describe("refreshA2sWaterEvents", () => {
   beforeEach(() => resetA2sStore());
 
-  it("fetches kind=river and kind=dam separately and applies them", async () => {
+  it("fetches kind=river, kind=dam and kind=tide separately and applies them", async () => {
     const urls: string[] = [];
     const original = globalThis.fetch;
     globalThis.fetch = (async (url: unknown) => {
       const u = String(url);
       urls.push(u);
-      const kind = u.includes("kind=river") ? "river" : "dam";
+      const kind = u.includes("kind=river") ? "river" : u.includes("kind=tide") ? "tide" : "dam";
       return {
         ok: true,
         json: async () => ({ events: [fixtures[kind]] }),
@@ -588,8 +1480,10 @@ describe("refreshA2sWaterEvents", () => {
     }
     expect(urls.some((u) => u.includes("kind=river"))).toBe(true);
     expect(urls.some((u) => u.includes("kind=dam"))).toBe(true);
+    expect(urls.some((u) => u.includes("kind=tide"))).toBe(true);
     expect(riverAlerts()).toHaveLength(1);
     expect(dischargingDams()).toHaveLength(1);
+    expect(tideStations()).toHaveLength(1);
   });
 
   it("keeps state and reports failure when the fetch fails", async () => {
@@ -970,5 +1864,278 @@ describe("telecom outage labels and items", () => {
     expect(line).toContain("ほか2エリア");
     expect(line).not.toContain("エリア11");
     expect(line).toContain("エリア1、");
+  });
+});
+
+// ==========================================
+// 📋 Parity expansion (DESIGN #20): converters
+// (fixtures are real hub payloads captured 2026-12-03)
+// ==========================================
+describe("converters (parity expansion kinds)", () => {
+  it("forecast: daily telegram carries category, areas, office; text may be empty", () => {
+    const v = a2sForecastToValue(fixtures.forecast)!;
+    expect(v.category).toBe("daily");
+    expect(v.office).toBe("福島地方気象台");
+    expect(v.title).toBe("福島県府県天気予報");
+    expect(v.areas).toEqual(["中通り", "浜通り", "会津"]);
+    expect(v.text).toBe("");
+    expect(v.validUntil).toBeNull();
+    expect(a2sForecastToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("forecast overview: the body text is the telegram's content", () => {
+    const v = a2sForecastToValue(parityFixtures["forecast-overview"])!;
+    expect(v.category).toBe("overview");
+    expect(v.areas).toEqual([]);
+    expect(v.text).toContain("北海道付近は");
+  });
+
+  it("outlook: seasonal telegram carries headline and probability text", () => {
+    const v = a2sOutlookToValue(fixtures.outlook)!;
+    expect(v.category).toBe("seasonal");
+    expect(v.title).toBe("沖縄地方１か月予報");
+    expect(v.headline).toContain("気温がかなり高くなる見込み");
+    expect(v.text).toContain("高い確率８０％");
+    expect(v.targetDateTime).toContain("2026-12-05");
+    expect(a2sOutlookToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("outlook possibility: headline falls back to the title when the telegram has no body", () => {
+    const v = a2sOutlookToValue(parityFixtures["outlook-possibility"])!;
+    expect(v.category).toBe("possibility");
+    expect(v.title).toContain("早期注意情報");
+    expect(v.text).toBe("");
+  });
+
+  it("marine-warning: local telegram keeps warning kinds and their sea areas in order", () => {
+    const v = a2sMarineWarningToValue(fixtures["marine-warning"])!;
+    expect(v.category).toBe("local");
+    expect(v.office).toBe("函館地方気象台");
+    expect(v.warnings).toHaveLength(9);
+    expect(v.warnings[0]).toEqual({ name: "海上暴風警報", code: "22", areas: ["北海道東方海上"] });
+    expect(v.warnings[1].areas).toEqual(["釧路沖"]);
+    expect(v.validUntil).toContain("2026-12-04");
+    expect(a2sMarineWarningToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("marine-warning general: issued by 気象庁本庁 with wide-area warnings", () => {
+    const v = a2sMarineWarningToValue(parityFixtures["marine-warning-general"])!;
+    expect(v.category).toBe("general");
+    expect(v.title).toBe("全般海上警報");
+    expect(v.warnings.some((w) => w.name === "海上着氷警報")).toBe(true);
+  });
+
+  it("marine-forecast: a telegram may carry no warnings in force", () => {
+    const v = a2sMarineForecastToValue(fixtures["marine-forecast"])!;
+    expect(v.office).toBe("鹿児島地方気象台");
+    expect(v.areas).toContain("日向灘");
+    expect(v.warnings).toEqual([]);
+    expect(a2sMarineForecastToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("fdma-report: damage figures keep blank cells null and explicit values numeric", () => {
+    const v = a2sFdmaReportToValue(fixtures["fdma-report"])!;
+    expect(v.titleCore).toBe("十勝地方南部を震源とする地震による被害及び消防機関等の対応状況");
+    expect(v.reportNo).toBe(6);
+    expect(v.issuer).toBe("消防庁応急対策室");
+    expect(v.damagePrefectures).toHaveLength(1);
+    expect(v.damagePrefectures[0].name).toBe("北海道");
+    expect(v.damagePrefectures[0].injuredMinor).toBe(1);
+    expect(v.damagePrefectures[0].deaths).toBeNull();
+    expect(v.damageTotal.humanTotal).toBe(1);
+    expect(v.damageTotal.housesTotal).toBeNull();
+    expect(v.evacuationPrefectures).toEqual([]);
+    expect(v.evacuationTotal).toBeNull();
+    expect(v.hq).toEqual([]);
+    expect(v.sourceUrl).toContain("fdma.go.jp");
+    expect(a2sFdmaReportToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("fdma-report rich: evacuation rows, HQ entries and totals carried", () => {
+    const v = a2sFdmaReportToValue(parityFixtures["fdma-report-rich"])!;
+    expect(v.reportNo).toBe(26);
+    expect(v.damagePrefectures).toHaveLength(7);
+    expect(v.damageTotal.humanTotal).toBe(68);
+    expect(v.damageTotal.housesTotal).toBe(3646);
+    expect(v.evacuationPrefectures).toHaveLength(2);
+    expect(v.evacuationTotal?.instructionPersons).not.toBeNull();
+    expect(v.hq.length).toBe(4);
+    expect(v.hq[0].establishedText).toBeTruthy();
+  });
+
+  it("tide: station snapshot carries levels, standards and the standard state", () => {
+    const v = a2sTideToValue(fixtures.tide)!;
+    expect(v.stationName).toBe("千葉");
+    expect(v.operatorName).toBe("海上保安庁");
+    expect(v.levelCm).toBe(24);
+    expect(v.departureCm).toBe(-5);
+    expect(v.standardLevel4Cm).toBe(310);
+    expect(v.standardState).toBe("below");
+    expect(a2sTideToValue(fixtures.quake)).toBeNull();
+  });
+
+  it("tide warning station: above-level4 state and a large positive departure", () => {
+    const v = a2sTideToValue(parityFixtures["tide-warning"])!;
+    expect(v.stationName).toBe("南風泊");
+    expect(v.standardState).toBe("above-level4");
+    expect(v.departureCm).toBe(211);
+    expect(v.standardLevel5Cm).toBe(260);
+  });
+
+  it("lightning: prefecture aggregate carries municipalities and level counts", () => {
+    const v = a2sLightningToValue(fixtures.lightning)!;
+    expect(v.prefName).toBe("鳥取県");
+    expect(v.maxLevel).toBe(1);
+    expect(v.maxLevelName).toBe("雷可能性あり");
+    expect(v.municipalities).toEqual([{ code: "31201", name: "鳥取市", maxLevel: 1, meshCount: 10 }]);
+    expect(v.levelCounts).toEqual({ "1": 10 });
+    expect(v.released).toBe(false);
+    expect(a2sLightningToValue(fixtures.quake)).toBeNull();
+  });
+});
+
+// ==========================================
+// 🗃 Store semantics (parity expansion kinds)
+// ==========================================
+describe("store semantics (parity expansion kinds)", () => {
+  beforeEach(() => resetA2sStore());
+
+  it("telegram kinds are retained newest-first", () => {
+    expect(applyA2sEvent(fixtures.forecast)).toBe("applied");
+    expect(applyA2sEvent(fixtures.outlook)).toBe("applied");
+    expect(applyA2sEvent(fixtures["marine-warning"])).toBe("applied");
+    expect(applyA2sEvent(fixtures["marine-forecast"])).toBe("applied");
+    expect(recentForecasts()[0].office).toBe("福島地方気象台");
+    expect(recentOutlooks()[0].category).toBe("seasonal");
+    expect(recentMarineWarnings()[0].office).toBe("函館地方気象台");
+    expect(recentMarineForecasts()[0].office).toBe("鹿児島地方気象台");
+    const older = {
+      ...fixtures.forecast,
+      key: "forecast:VPFD51:福島地方気象台:2026-12-03T05:00:00+09:00",
+      reportDatetime: "2026-12-03T05:00:00+09:00",
+      updatedAt: "2026-12-02T20:00:00.000Z",
+    };
+    expect(applyA2sEvent(older)).toBe("applied");
+    expect(recentForecasts()).toHaveLength(2);
+    expect(recentForecasts()[0].reportDatetime).toContain("14:00");
+  });
+
+  it("fdma-report: a newer report for the same disaster replaces the stored one", () => {
+    expect(applyA2sEvent(fixtures["fdma-report"])).toBe("applied");
+    expect(recentFdmaReports()).toHaveLength(1);
+    const next = { ...fixtures["fdma-report"], reportNo: 7, title: "十勝地方南部を震源とする地震による被害及び消防機関等の対応状況（第7報）", publishedAt: "2026-05-08T14:00:00+09:00", updatedAt: "2026-12-03T06:00:00.000Z" };
+    expect(applyA2sEvent(next)).toBe("applied");
+    expect(recentFdmaReports()).toHaveLength(1);
+    expect(recentFdmaReports()[0].reportNo).toBe(7);
+  });
+
+  it("lightning: active while reported; a released event removes the prefecture", () => {
+    expect(applyA2sEvent(fixtures.lightning)).toBe("applied");
+    expect(activeLightning()).toHaveLength(1);
+    const released = { ...fixtures.lightning, maxLevel: 0, maxLevelName: "活動なし", municipalities: [], meshCount: 0, levelCounts: {}, released: true, updatedAt: "2026-12-03T06:00:00.000Z" };
+    expect(applyA2sEvent(released)).toBe("applied");
+    expect(activeLightning()).toHaveLength(0);
+  });
+
+  it("tide: the newest observation per station wins; warning stations sort first", () => {
+    expect(applyA2sEvent(fixtures.tide)).toBe("applied");
+    expect(applyA2sEvent(parityFixtures["tide-warning"])).toBe("applied");
+    expect(tideStations()).toHaveLength(2);
+    expect(tideStations()[0].stationName).toBe("南風泊");
+    expect(tideStations()[0].standardState).toBe("above-level4");
+    expect(applyA2sEvent({ ...fixtures.tide, levelCm: 40, updatedAt: "2026-12-03T06:00:00.000Z" })).toBe("applied");
+    expect(tideStations()).toHaveLength(2);
+    expect(tideStations().find((v) => v.stationName === "千葉")!.levelCm).toBe(40);
+  });
+
+  it("tide events do not advance the REST recovery cursor (like river/dam)", () => {
+    expect(applyA2sEvent(fixtures.tide)).toBe("applied");
+    expect(applyA2sEvent(fixtures.quake)).toBe("applied");
+    expect(applyA2sEvent(fixtures.quake)).toBe("duplicate");
+  });
+});
+
+// ==========================================
+// 🏷️ Labels and items (parity expansion kinds)
+// ==========================================
+describe("parity expansion labels and items", () => {
+  it("category labels cover the hub's telegram families", () => {
+    expect(forecastCategoryLabel("daily")).toBe("府県天気予報");
+    expect(forecastCategoryLabel("overview")).toBe("天気概況");
+    expect(forecastCategoryLabel("weekly")).toBe("週間天気予報");
+    expect(outlookCategoryLabel("possibility")).toBe("早期注意情報");
+    expect(outlookCategoryLabel("early-weather")).toBe("早期天候情報");
+    expect(outlookCategoryLabel("seasonal")).toBe("季節予報");
+    expect(outlookCategoryLabel("two-week")).toBe("2週間気温予報");
+    expect(marineWarningCategoryLabel("general")).toBe("全般海上警報");
+    expect(marineWarningCategoryLabel("local")).toBe("地方海上警報");
+  });
+
+  it("forecast item is the weather-info clone: title, category meta, headline/text lines", () => {
+    const item = forecastItem(a2sForecastToValue(fixtures.forecast)!);
+    expect(item.title).toBe("福島県府県天気予報");
+    expect(item.meta).toContain("分類: 府県天気予報");
+    expect(item.meta).toContain("対象地域: 中通り、浜通り、会津");
+    const overview = forecastItem(a2sForecastToValue(parityFixtures["forecast-overview"])!);
+    expect(overview.lines.some((l) => l.includes("北海道付近は"))).toBe(true);
+  });
+
+  it("outlook item shows the category label and the telegram text", () => {
+    const item = outlookItem(a2sOutlookToValue(fixtures.outlook)!);
+    expect(item.title).toBe("沖縄地方１か月予報");
+    expect(item.meta).toContain("分類: 季節予報");
+    expect(item.lines[0]).toContain("気温がかなり高くなる見込み");
+    expect(item.lines.some((l) => l.includes("高い確率８０％"))).toBe(true);
+  });
+
+  it("marine-warning item lists each warning kind with its sea areas", () => {
+    const item = marineWarningItem(a2sMarineWarningToValue(fixtures["marine-warning"])!);
+    expect(item.title).toBe("函館海上気象");
+    expect(item.meta).toContain("分類: 地方海上警報");
+    expect(item.meta).toContain("有効期限:");
+    expect(item.lines.some((l) => l === "海上暴風警報: 北海道東方海上")).toBe(true);
+    expect(item.lines.some((l) => l.startsWith("海上強風警報: 釧路沖"))).toBe(true);
+  });
+
+  it("marine-forecast item shows forecast areas and no warning lines when none are in force", () => {
+    const item = marineForecastItem(a2sMarineForecastToValue(fixtures["marine-forecast"])!);
+    expect(item.title).toBe("鹿児島海上気象");
+    expect(item.meta).toContain("対象海域: 日向灘");
+    expect(item.lines).toEqual([]);
+  });
+
+  it("lightning colours are the JMA nowcast legend colours", () => {
+    expect(lightningColor(1)).toBe("#faf500");
+    expect(lightningColor(2)).toBe("#ffaa00");
+    expect(lightningColor(3)).toBe("#ff2800");
+    expect(lightningColor(4)).toBe("#c800ff");
+    expect(lightningColor(0)).toBe("#757575");
+  });
+
+  it("lightning item composes prefecture, activity name, municipalities and level counts", () => {
+    const item = lightningItem(a2sLightningToValue(fixtures.lightning)!);
+    expect(item.title).toBe("鳥取県 雷可能性あり");
+    expect(item.color).toBe("#faf500");
+    expect(item.lines[0]).toBe("活動のある市区町村: 鳥取市（活動度1）");
+    const wide = lightningItem(a2sLightningToValue(parityFixtures["lightning-wide"])!);
+    expect(wide.lines[0]).toContain("ほか9市区町村");
+    expect(wide.lines.some((l) => l.startsWith("活動度別メッシュ数:"))).toBe(true);
+    expect(lightningMunicipalityLine(a2sLightningToValue(fixtures.lightning)!)).toContain("鳥取市");
+  });
+
+  it("tide standard-state labels and colours follow the warning ladder", () => {
+    expect(tideStandardStateLabel("above-level5")).toBe("特別警報基準超過");
+    expect(tideStandardStateLabel("above-level4")).toBe("警報基準超過");
+    expect(tideStandardStateLabel("below")).toBe("基準未満");
+    expect(tideStandardStateLabel("unknown")).toBe("基準なし");
+    expect(tideStandardStateColor("above-level5")).toBe("#8e24aa");
+    expect(tideStandardStateColor("above-level4")).toBe("#d32f2f");
+    expect(tideStandardStateColor("below")).toBe("#0288d1");
+  });
+
+  it("fdma figure cells distinguish unreported (―) from an explicit zero", () => {
+    expect(fdmaFigure(null)).toBe("―");
+    expect(fdmaFigure(0)).toBe("0");
+    expect(fdmaFigure(1240)).toBe("1,240");
   });
 });

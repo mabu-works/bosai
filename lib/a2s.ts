@@ -1,5 +1,5 @@
 /* bosai — A.A.S (A2S) client.
-   Event data (all 19 kinds the hub retains) comes only from
+   Event data (all 26 kinds the hub retains) comes only from
    the A2S public API; there is deliberately no direct P2P / Wolfx
    fallback (the stats page's long-range aggregation is the one documented
    exception). The contract is defined by the aegis-alert-system repo's
@@ -472,6 +472,203 @@ export interface TelecomOutageValue {
   source: string;
 }
 
+// ==========================================
+// 📋 Parity expansion kinds (hub v0.12.0, DESIGN #20)
+// ==========================================
+// 🚢 Marine warnings (JMA XML VPZU54/VPZU53 general, VPCU51
+// local): one telegram event, with the warning kinds in force
+// and their sea areas in document order.
+export interface MarineWarningEntryValue {
+  name: string;
+  code: string;
+  areas: string[];
+}
+
+export interface MarineWarningValue {
+  key: string;
+  category: "general" | "local" | string;
+  office: string;
+  title: string;
+  areas: string[];
+  warnings: MarineWarningEntryValue[];
+  reportDatetime: string;
+  validUntil: string | null;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+// 🚢 Marine forecasts (JMA XML VPCY51): one telegram event; the
+// warnings in force at forecast time ride along (the hub drops
+// the 「海上警報なし」 kind).
+export interface MarineForecastValue {
+  key: string;
+  office: string;
+  title: string;
+  areas: string[];
+  warnings: MarineWarningEntryValue[];
+  reportDatetime: string;
+  targetDateTime: string | null;
+  validUntil: string | null;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+// 🌤️ Weather forecasts (JMA XML VPFD51 daily / VPFG50 overview /
+// VPFW50 weekly): one telegram event. The hub event carries the
+// telegram's title / headline / text only — the structured
+// per-area forecast bodies stay in the telegram (DESIGN #20).
+export interface ForecastValue {
+  key: string;
+  category: "daily" | "overview" | "weekly" | string;
+  office: string;
+  title: string;
+  areas: string[];
+  reportDatetime: string;
+  targetDateTime: string | null;
+  validUntil: string | null;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+// 🔭 Long-range outlooks (JMA XML): possibility (早期注意情報） /
+// early-weather （早期天候情報） / seasonal （季節予報） /
+// two-week (2週間気温予報）, one telegram event each.
+export interface OutlookValue {
+  key: string;
+  category: "possibility" | "early-weather" | "seasonal" | "two-week" | string;
+  office: string;
+  title: string;
+  areas: string[];
+  reportDatetime: string;
+  targetDateTime: string | null;
+  validUntil: string | null;
+  headline: string;
+  text: string;
+  source: string;
+}
+
+// 🚒 FDMA damage reports （消防庁被害報）: one disaster = one
+// event, replaced wholesale by each newer report (the hub's
+// reference-data semantics, like typhoons). Damage figures are
+// the standard 13 columns; a blank cell in the source PDF is
+// null (unreported) and stays distinct from an explicit 0.
+export interface FdmaDamageFiguresValue {
+  deaths: number | null;
+  deathsRelated: number | null;
+  missing: number | null;
+  injuredSerious: number | null;
+  injuredMinor: number | null;
+  injuredTotal: number | null;
+  humanTotal: number | null;
+  housesDestroyed: number | null;
+  housesHalfDestroyed: number | null;
+  housesFloodAbove: number | null;
+  housesFloodBelow: number | null;
+  housesPartial: number | null;
+  housesTotal: number | null;
+}
+
+export interface FdmaDamageRowValue extends FdmaDamageFiguresValue {
+  name: string;
+}
+
+export interface FdmaEvacuationRowValue {
+  name: string;
+  emergencyMunicipalities: number | null;
+  emergencyHouseholds: number | null;
+  emergencyPersons: number | null;
+  instructionMunicipalities: number | null;
+  instructionHouseholds: number | null;
+  instructionPersons: number | null;
+}
+
+export interface FdmaHqEntryValue {
+  prefecture: string;
+  body: string | null;
+  // 🕐 The source wording (「9月6日15時55分」) is what the panel
+  // shows; the ISO estimate stays hub-side (DESIGN #20).
+  establishedText: string | null;
+  abolishedText: string | null;
+}
+
+export interface FdmaReportValue {
+  key: string;
+  stem: string;
+  title: string;
+  titleCore: string;
+  reportNo: number;
+  publishedAt: string;
+  issuer: string | null;
+  areas: string[];
+  damagePrefectures: FdmaDamageRowValue[];
+  damageTotal: FdmaDamageRowValue;
+  evacuationNote: string | null;
+  evacuationPrefectures: FdmaEvacuationRowValue[];
+  evacuationTotal: FdmaEvacuationRowValue | null;
+  hq: FdmaHqEntryValue[];
+  sourceUrl: string;
+  source: string;
+}
+
+// 🌊 Tide observations (JMA 潮位観測情報）: the latest value per
+// station, a snapshot kind like river / dam (the hub excludes it
+// from the SSE replay and does not persist it). Levels are cm on
+// the station's datum; departure is observed minus astronomical.
+export interface TideValue {
+  key: string;
+  stationCode: string;
+  stationName: string;
+  operatorType: string;
+  operatorName: string;
+  address: string;
+  lat: number;
+  lon: number;
+  cityCode: string;
+  cityName: string;
+  warningAreaCode: string;
+  standardLevel4Cm: number | null;
+  standardLevel5Cm: number | null;
+  standardState: "above-level5" | "above-level4" | "below" | "unknown" | string;
+  observedAt: string;
+  levelCm: number;
+  astroCm: number;
+  departureCm: number;
+  maxLevelCm: number;
+  maxDepartureCm: number;
+  sourceUrl: string;
+  source: string;
+}
+
+// ⚡ Lightning activity (JMA 雷ナウキャスト thns tiles, aggregated
+// per prefecture by the hub): an active-set kind — a prefecture
+// stays listed while activity continues and a released event
+// (distribution-only, maxLevel 0) closes it.
+export interface LightningMunicipalityValue {
+  code: string;
+  name: string;
+  maxLevel: number;
+  meshCount: number;
+}
+
+export interface LightningValue {
+  key: string;
+  prefCode: string;
+  prefName: string;
+  maxLevel: number;
+  maxLevelName: string;
+  municipalities: LightningMunicipalityValue[];
+  meshCount: number;
+  levelCounts: Record<string, number>;
+  baseTime: string;
+  validTime: string;
+  released: boolean;
+  sourceUrl: string;
+  source: string;
+}
+
 export interface A2sStatus {
   eewDelivery?: boolean;
   [name: string]: unknown;
@@ -531,8 +728,10 @@ type Raw = Record<string, unknown>;
 // record-rain / linear-rain / volcano / heat were subscribed but
 // rejected here, and river / dam / evacuation were not subscribed).
 // The coverage expansion (DESIGN #18) added quake-advisory /
-// weather-info / power-outage on the same rule, and DESIGN #19
-// added telecom-outage the same way.
+// weather-info / power-outage on the same rule, DESIGN #19
+// added telecom-outage the same way, and DESIGN #20 the seven
+// hub v0.12.0 kinds (tide / lightning / fdma-report /
+// marine-warning / marine-forecast / forecast / outlook).
 export const A2S_EVENT_KINDS = [
   "quake",
   "eew",
@@ -553,6 +752,13 @@ export const A2S_EVENT_KINDS = [
   "weather-info",
   "power-outage",
   "telecom-outage",
+  "tide",
+  "lightning",
+  "fdma-report",
+  "marine-warning",
+  "marine-forecast",
+  "forecast",
+  "outlook",
 ] as const;
 
 // 🔍 Minimal shape check per event kind; anything missing a required field
@@ -648,6 +854,54 @@ export function isA2sEvent(v: unknown): v is A2sEvent {
       Array.isArray(ev.areas) &&
       (ev.status === "degraded" || ev.status === "down" || ev.status === "recovered")
     );
+  }
+  if (ev.kind === "tide") {
+    return (
+      typeof ev.stationCode === "string" &&
+      typeof ev.stationName === "string" &&
+      typeof ev.observedAt === "string" &&
+      typeof ev.levelCm === "number"
+    );
+  }
+  if (ev.kind === "lightning") {
+    return (
+      typeof ev.prefCode === "string" &&
+      typeof ev.prefName === "string" &&
+      typeof ev.maxLevel === "number" &&
+      Array.isArray(ev.municipalities) &&
+      typeof ev.released === "boolean"
+    );
+  }
+  if (ev.kind === "fdma-report") {
+    const damage = (typeof ev.damage === "object" && ev.damage !== null ? ev.damage : null) as Raw | null;
+    return (
+      typeof ev.stem === "string" &&
+      typeof ev.title === "string" &&
+      typeof ev.reportNo === "number" &&
+      typeof ev.publishedAt === "string" &&
+      damage !== null &&
+      Array.isArray(damage.prefectures) &&
+      typeof damage.total === "object" &&
+      damage.total !== null &&
+      Array.isArray(ev.hq)
+    );
+  }
+  if (ev.kind === "marine-warning") {
+    return (
+      typeof ev.category === "string" &&
+      typeof ev.title === "string" &&
+      Array.isArray(ev.warnings) &&
+      typeof ev.reportDatetime === "string"
+    );
+  }
+  if (ev.kind === "marine-forecast") {
+    return typeof ev.title === "string" && Array.isArray(ev.warnings) && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "forecast") {
+    return typeof ev.category === "string" && typeof ev.title === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "outlook") {
+    return typeof ev.category === "string" && typeof ev.title === "string" && typeof ev.reportDatetime === "string";
   }
   return false;
 }
@@ -1375,6 +1629,225 @@ export function a2sTelecomOutageToValue(ev: unknown): TelecomOutageValue | null 
   };
 }
 
+// 🚢 Shared warning-entry conversion for the marine kinds.
+function marineWarningEntries(raw: unknown): MarineWarningEntryValue[] {
+  return (Array.isArray(raw) ? (raw as Raw[]) : [])
+    .map((w) => ({
+      name: String(w?.name ?? ""),
+      code: String(w?.code ?? ""),
+      areas: (Array.isArray(w?.areas) ? w.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    }))
+    .filter((w) => w.name);
+}
+
+// 🚢 Convert an A2S marine-warning telegram (general / local).
+export function a2sMarineWarningToValue(ev: unknown): MarineWarningValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "marine-warning") return null;
+  return {
+    key: ev.key,
+    category: String(ev.category ?? ""),
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    warnings: marineWarningEntries(ev.warnings),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    validUntil: typeof ev.validUntil === "string" && ev.validUntil ? ev.validUntil : null,
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🚢 Convert an A2S marine-forecast telegram.
+export function a2sMarineForecastToValue(ev: unknown): MarineForecastValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "marine-forecast") return null;
+  return {
+    key: ev.key,
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    warnings: marineWarningEntries(ev.warnings),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    targetDateTime: typeof ev.targetDateTime === "string" && ev.targetDateTime ? ev.targetDateTime : null,
+    validUntil: typeof ev.validUntil === "string" && ev.validUntil ? ev.validUntil : null,
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌤️ Convert an A2S weather-forecast telegram (daily / overview
+// / weekly). Only the telegram-level fields exist hub-side; the
+// structured per-area bodies are not part of the event.
+export function a2sForecastToValue(ev: unknown): ForecastValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "forecast") return null;
+  return {
+    key: ev.key,
+    category: String(ev.category ?? ""),
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    targetDateTime: typeof ev.targetDateTime === "string" && ev.targetDateTime ? ev.targetDateTime : null,
+    validUntil: typeof ev.validUntil === "string" && ev.validUntil ? ev.validUntil : null,
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🔭 Convert an A2S long-range outlook telegram.
+export function a2sOutlookToValue(ev: unknown): OutlookValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "outlook") return null;
+  return {
+    key: ev.key,
+    category: String(ev.category ?? ""),
+    office: String(ev.office ?? ""),
+    title: String(ev.title ?? ""),
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    reportDatetime: String(ev.reportDatetime ?? ""),
+    targetDateTime: typeof ev.targetDateTime === "string" && ev.targetDateTime ? ev.targetDateTime : null,
+    validUntil: typeof ev.validUntil === "string" && ev.validUntil ? ev.validUntil : null,
+    headline: String(ev.headline ?? ""),
+    text: String(ev.text ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🚒 Convert an A2S FDMA damage report. Blank source cells stay
+// null (unreported); the prefecture rows and the total row share
+// the same 13-figure shape.
+export function a2sFdmaReportToValue(ev: unknown): FdmaReportValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "fdma-report") return null;
+  const figures = (r: Raw): FdmaDamageFiguresValue => ({
+    deaths: numOrNull(r?.deaths),
+    deathsRelated: numOrNull(r?.deathsRelated),
+    missing: numOrNull(r?.missing),
+    injuredSerious: numOrNull(r?.injuredSerious),
+    injuredMinor: numOrNull(r?.injuredMinor),
+    injuredTotal: numOrNull(r?.injuredTotal),
+    humanTotal: numOrNull(r?.humanTotal),
+    housesDestroyed: numOrNull(r?.housesDestroyed),
+    housesHalfDestroyed: numOrNull(r?.housesHalfDestroyed),
+    housesFloodAbove: numOrNull(r?.housesFloodAbove),
+    housesFloodBelow: numOrNull(r?.housesFloodBelow),
+    housesPartial: numOrNull(r?.housesPartial),
+    housesTotal: numOrNull(r?.housesTotal),
+  });
+  const damage = (typeof ev.damage === "object" && ev.damage !== null ? ev.damage : {}) as Raw;
+  const evacuation = (typeof ev.evacuation === "object" && ev.evacuation !== null ? ev.evacuation : {}) as Raw;
+  const evacRow = (r: Raw): FdmaEvacuationRowValue => ({
+    name: String(r?.name ?? ""),
+    emergencyMunicipalities: numOrNull(r?.emergencyMunicipalities),
+    emergencyHouseholds: numOrNull(r?.emergencyHouseholds),
+    emergencyPersons: numOrNull(r?.emergencyPersons),
+    instructionMunicipalities: numOrNull(r?.instructionMunicipalities),
+    instructionHouseholds: numOrNull(r?.instructionHouseholds),
+    instructionPersons: numOrNull(r?.instructionPersons),
+  });
+  return {
+    key: ev.key,
+    stem: String(ev.stem ?? ""),
+    title: String(ev.title ?? ""),
+    titleCore: String(ev.titleCore ?? ev.title ?? ""),
+    reportNo: numOrNull(ev.reportNo) ?? 0,
+    publishedAt: String(ev.publishedAt ?? ""),
+    issuer: typeof ev.issuer === "string" && ev.issuer ? ev.issuer : null,
+    areas: (Array.isArray(ev.areas) ? ev.areas : []).map((a) => String(a ?? "")).filter(Boolean),
+    damagePrefectures: (Array.isArray(damage.prefectures) ? (damage.prefectures as Raw[]) : [])
+      .map((r) => ({ name: String(r?.name ?? ""), ...figures(r) }))
+      .filter((r) => r.name),
+    damageTotal: { name: String((damage.total as Raw)?.name ?? "合計"), ...figures((damage.total ?? {}) as Raw) },
+    evacuationNote: typeof evacuation.note === "string" && evacuation.note ? evacuation.note : null,
+    evacuationPrefectures: (Array.isArray(evacuation.prefectures) ? (evacuation.prefectures as Raw[]) : [])
+      .map(evacRow)
+      .filter((r) => r.name),
+    evacuationTotal:
+      typeof evacuation.total === "object" && evacuation.total !== null ? evacRow(evacuation.total as Raw) : null,
+    hq: (Array.isArray(ev.hq) ? (ev.hq as Raw[]) : [])
+      .map((h) => {
+        const established = (typeof h?.established === "object" && h.established !== null ? h.established : null) as Raw | null;
+        const abolished = (typeof h?.abolished === "object" && h.abolished !== null ? h.abolished : null) as Raw | null;
+        return {
+          prefecture: String(h?.prefecture ?? ""),
+          body: typeof h?.body === "string" && h.body ? h.body : null,
+          establishedText: typeof established?.text === "string" && established.text ? established.text : null,
+          abolishedText: typeof abolished?.text === "string" && abolished.text ? abolished.text : null,
+        };
+      })
+      .filter((h) => h.prefecture),
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
+// 🌊 Convert an A2S tide observation (snapshot per station).
+// Coordinates are carried for completeness; bosai has no tide
+// map surface, so the panel is the station table (DESIGN #20).
+export function a2sTideToValue(ev: unknown): TideValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "tide") return null;
+  const lat = numOrNull(ev.lat);
+  const lon = numOrNull(ev.lon);
+  return {
+    key: ev.key,
+    stationCode: String(ev.stationCode ?? ""),
+    stationName: String(ev.stationName ?? ""),
+    operatorType: String(ev.operatorType ?? ""),
+    operatorName: String(ev.operatorName ?? ""),
+    address: String(ev.address ?? ""),
+    lat: lat !== null && lat >= -90 && lat <= 90 ? lat : 0,
+    lon: lon !== null && lon >= -180 && lon <= 180 ? lon : 0,
+    cityCode: String(ev.cityCode ?? ""),
+    cityName: String(ev.cityName ?? ""),
+    warningAreaCode: String(ev.warningAreaCode ?? ""),
+    standardLevel4Cm: numOrNull(ev.standardLevel4Cm),
+    standardLevel5Cm: numOrNull(ev.standardLevel5Cm),
+    standardState: String(ev.standardState ?? "unknown"),
+    observedAt: String(ev.observedAt ?? ""),
+    levelCm: numOrNull(ev.levelCm) ?? 0,
+    astroCm: numOrNull(ev.astroCm) ?? 0,
+    departureCm: numOrNull(ev.departureCm) ?? 0,
+    maxLevelCm: numOrNull(ev.maxLevelCm) ?? 0,
+    maxDepartureCm: numOrNull(ev.maxDepartureCm) ?? 0,
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
+// ⚡ Convert an A2S lightning event (one per prefecture).
+export function a2sLightningToValue(ev: unknown): LightningValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "lightning") return null;
+  const levelCounts: Record<string, number> = {};
+  if (typeof ev.levelCounts === "object" && ev.levelCounts !== null) {
+    for (const [k, v] of Object.entries(ev.levelCounts as Raw)) {
+      const n = numOrNull(v);
+      if (n !== null) levelCounts[k] = n;
+    }
+  }
+  return {
+    key: ev.key,
+    prefCode: String(ev.prefCode ?? ""),
+    prefName: String(ev.prefName ?? ""),
+    maxLevel: numOrNull(ev.maxLevel) ?? 0,
+    maxLevelName: String(ev.maxLevelName ?? ""),
+    municipalities: (Array.isArray(ev.municipalities) ? (ev.municipalities as Raw[]) : [])
+      .map((m) => ({
+        code: String(m?.code ?? ""),
+        name: String(m?.name ?? ""),
+        maxLevel: numOrNull(m?.maxLevel) ?? 0,
+        meshCount: numOrNull(m?.meshCount) ?? 0,
+      }))
+      .filter((m) => m.name),
+    meshCount: numOrNull(ev.meshCount) ?? 0,
+    levelCounts,
+    baseTime: String(ev.baseTime ?? ""),
+    validTime: String(ev.validTime ?? ""),
+    released: Boolean(ev.released),
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
 // ==========================================
 // 🗃 Event store
 // ==========================================
@@ -1399,6 +1872,13 @@ const a2sQuakeAdvisoryValues = new Map<string, QuakeAdvisoryValue>();
 const a2sWeatherInfoValues = new Map<string, WeatherInfoValue>();
 const a2sPowerOutageValues = new Map<string, PowerOutageValue>();
 const a2sTelecomOutageValues = new Map<string, TelecomOutageValue>();
+const a2sTideValues = new Map<string, TideValue>();
+const a2sLightningValues = new Map<string, LightningValue>();
+const a2sFdmaReportValues = new Map<string, FdmaReportValue>();
+const a2sMarineWarningValues = new Map<string, MarineWarningValue>();
+const a2sMarineForecastValues = new Map<string, MarineForecastValue>();
+const a2sForecastValues = new Map<string, ForecastValue>();
+const a2sOutlookValues = new Map<string, OutlookValue>();
 // 🏃 Municipalities whose evacuation orders were lifted (distribution-
 // only events); kept so the dashboard can show the lift briefly, the
 // way the tsunami cancellation banner is shown.
@@ -1446,6 +1926,13 @@ export function resetA2sStore(): void {
   a2sWeatherInfoValues.clear();
   a2sPowerOutageValues.clear();
   a2sTelecomOutageValues.clear();
+  a2sTideValues.clear();
+  a2sLightningValues.clear();
+  a2sFdmaReportValues.clear();
+  a2sMarineWarningValues.clear();
+  a2sMarineForecastValues.clear();
+  a2sForecastValues.clear();
+  a2sOutlookValues.clear();
   a2sSeenUpdatedAt.clear();
   a2sEewValue = null;
   a2sTsunamiValue = null;
@@ -1616,6 +2103,66 @@ export function activeTelecomOutages(): TelecomOutageValue[] {
     );
 }
 
+// 🌊 All retained tide stations, ordered for the station table:
+// stations at or above a warning standard first (level5 before
+// level4), then by today's maximum departure (the anomaly the
+// table exists to surface), then by station name.
+export function tideStations(): TideValue[] {
+  const rank = (v: TideValue): number => (v.standardState === "above-level5" ? 0 : v.standardState === "above-level4" ? 1 : 2);
+  return [...a2sTideValues.values()].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      b.maxDepartureCm - a.maxDepartureCm ||
+      (a.stationName < b.stationName ? -1 : a.stationName > b.stationName ? 1 : 0)
+  );
+}
+
+// ⚡ Prefectures with lightning activity in progress, strongest
+// activity first, then by prefecture code.
+export function activeLightning(): LightningValue[] {
+  return [...a2sLightningValues.values()].sort(
+    (a, b) =>
+      b.maxLevel - a.maxLevel ||
+      b.meshCount - a.meshCount ||
+      (a.prefCode < b.prefCode ? -1 : a.prefCode > b.prefCode ? 1 : 0)
+  );
+}
+
+// 🚒 Retained FDMA damage reports, newest publication first.
+export function recentFdmaReports(limit = 5): FdmaReportValue[] {
+  return [...a2sFdmaReportValues.values()]
+    .sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🚢 Retained marine-warning telegrams, newest first.
+export function recentMarineWarnings(limit = 10): MarineWarningValue[] {
+  return [...a2sMarineWarningValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🚢 Retained marine-forecast telegrams, newest first.
+export function recentMarineForecasts(limit = 10): MarineForecastValue[] {
+  return [...a2sMarineForecastValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🌤️ Retained weather-forecast telegrams, newest first.
+export function recentForecasts(limit = 10): ForecastValue[] {
+  return [...a2sForecastValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
+// 🔭 Retained long-range outlook telegrams, newest first.
+export function recentOutlooks(limit = 10): OutlookValue[] {
+  return [...a2sOutlookValues.values()]
+    .sort((a, b) => (a.reportDatetime < b.reportDatetime ? 1 : a.reportDatetime > b.reportDatetime ? -1 : 0))
+    .slice(0, limit);
+}
+
 // 📥 Apply one event to the store. Returns "applied" (state changed),
 // "duplicate" (key + updatedAt already seen) or "invalid" (bad shape).
 export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" {
@@ -1730,15 +2277,60 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
     // and close the carrier incident's entry.
     if (converted.status === "recovered") a2sTelecomOutageValues.delete(ev.key);
     else a2sTelecomOutageValues.set(ev.key, converted);
+  } else if (ev.kind === "tide") {
+    const converted = a2sTideToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Snapshot semantics: the newest observation per station wins.
+    a2sTideValues.set(ev.key, converted);
+  } else if (ev.kind === "lightning") {
+    const converted = a2sLightningToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Active-set semantics (same as warnings): a released event
+    // is distribution-only and only removes the prefecture.
+    if (converted.released) a2sLightningValues.delete(ev.key);
+    else a2sLightningValues.set(ev.key, converted);
+  } else if (ev.kind === "fdma-report") {
+    const converted = a2sFdmaReportToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Reference-data semantics: the key is the disaster, so a
+    // newer report replaces the stored one wholesale.
+    a2sFdmaReportValues.set(ev.key, converted);
+    capByTime(a2sFdmaReportValues, (v) => v.publishedAt);
+  } else if (ev.kind === "marine-warning") {
+    const converted = a2sMarineWarningToValue(ev);
+    if (!converted) return "invalid";
+    a2sMarineWarningValues.set(ev.key, converted);
+    capByTime(a2sMarineWarningValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "marine-forecast") {
+    const converted = a2sMarineForecastToValue(ev);
+    if (!converted) return "invalid";
+    a2sMarineForecastValues.set(ev.key, converted);
+    capByTime(a2sMarineForecastValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "forecast") {
+    const converted = a2sForecastToValue(ev);
+    if (!converted) return "invalid";
+    a2sForecastValues.set(ev.key, converted);
+    capByTime(a2sForecastValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "outlook") {
+    const converted = a2sOutlookToValue(ev);
+    if (!converted) return "invalid";
+    a2sOutlookValues.set(ev.key, converted);
+    capByTime(a2sOutlookValues, (v) => v.reportDatetime);
   } else {
     return "invalid";
   }
   a2sSeenUpdatedAt.set(ev.key, updatedAt);
-  // 📌 River / dam observations are snapshot reference data with
+  // 📌 River / dam / tide observations are snapshot reference data with
   // constantly advancing updatedAt values; letting them move the
   // REST `since=` cursor would shrink the gap-recovery window of
   // the event kinds, so they never advance it.
-  if (ev.kind !== "river" && ev.kind !== "dam" && updatedAt && (a2sLastUpdatedAt === null || updatedAt > a2sLastUpdatedAt)) {
+  if (
+    ev.kind !== "river" &&
+    ev.kind !== "dam" &&
+    ev.kind !== "tide" &&
+    updatedAt &&
+    (a2sLastUpdatedAt === null || updatedAt > a2sLastUpdatedAt)
+  ) {
     a2sLastUpdatedAt = updatedAt;
   }
   return "applied";
@@ -1780,18 +2372,19 @@ export async function refreshA2sEvents(config: A2sConfig = loadA2sConfig()): Pro
   }
 }
 
-// 🏞️ Seed the river / dam snapshots. The hub excludes these kinds
-// from the SSE replay (they are ~14k reference records; current
-// values are a REST concern and only state transitions broadcast),
-// so the general refresh never sees their current state. Fetch each
-// kind explicitly, newest-updated first; the display accessors pick
-// out the alert-worthy subset (riverAlerts / dischargingDams).
+// 🏞️ Seed the river / dam / tide snapshots. The hub excludes these kinds
+// from the SSE replay (they are reference records — river/dam ~14k,
+// tide 166 stations; current values are a REST concern and only
+// state transitions broadcast), so the general refresh never sees
+// their current state. Fetch each kind explicitly, newest-updated
+// first; the display accessors pick out the alert-worthy subset
+// (riverAlerts / dischargingDams) or the full table (tideStations).
 // Failures keep the previous state and never throw.
 export async function refreshA2sWaterEvents(config: A2sConfig = loadA2sConfig()): Promise<boolean> {
   if (!config?.enabled) return false;
   let ok = false;
   let changed = false;
-  for (const kind of ["river", "dam"] as const) {
+  for (const kind of ["river", "dam", "tide"] as const) {
     try {
       const data = (await fetchA2sJson(a2sEventsUrl(config, null, { kind, limit: 1000 }))) as { events?: unknown[] } | null;
       const events = Array.isArray(data?.events) ? data.events : [];
