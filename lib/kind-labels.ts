@@ -15,9 +15,16 @@ import type {
   DamValue,
   EewValue,
   EvacuationValue,
+  FdmaDamageFiguresValue,
   FloodValue,
+  ForecastValue,
   HeatValue,
+  LightningValue,
   LinearRainValue,
+  MarineForecastValue,
+  MarineWarningEntryValue,
+  MarineWarningValue,
+  OutlookValue,
   PowerOutageValue,
   QuakeAdvisoryValue,
   TelecomOutageValue,
@@ -25,6 +32,7 @@ import type {
   RecordRainValue,
   RiverValue,
   SedimentValue,
+  TideValue,
   TornadoValue,
   VolcanoValue,
   WeatherInfoValue,
@@ -64,6 +72,13 @@ export const KIND_LABELS: Record<string, string> = {
   "weather-info": "気象情報",
   "power-outage": "停電情報",
   "telecom-outage": "通信障害",
+  tide: "潮位情報",
+  lightning: "雷活動度",
+  "fdma-report": "災害被害報",
+  "marine-warning": "海上警報",
+  "marine-forecast": "海上予報",
+  forecast: "天気予報",
+  outlook: "見通し情報",
 };
 
 // ==========================================
@@ -573,4 +588,269 @@ export function sedimentAdvisoryItem(v: SedimentValue): AdvisoryItem {
     meta: issuedMeta(v.reportDatetime),
     lines: v.headline ? [v.headline] : [],
   };
+}
+
+// ==========================================
+// 📋 Parity expansion kinds (DESIGN #20)
+// ==========================================
+// 🎨 No bot embed canon exists for these kinds either (the bot
+// does not render them), so the colours are bosai-local fixed
+// values in the same severity language as the DESIGN #18/#19
+// panels: forecast takes a deeper blue of the weather family,
+// outlook a dark teal, the marine pair share one sea blue (the
+// record-rain / linear-rain pair already share a colour the
+// same way), and the FDMA report a dark document brown distinct
+// from the power-outage brown. Lightning and tide carry their
+// own state ladders below instead of a single fixed colour.
+export const FORECAST_COLOR = "#1565c0";
+export const OUTLOOK_COLOR = "#00695c";
+export const MARINE_COLOR = "#0277bd";
+export const FDMA_COLOR = "#4e342e";
+
+// 🏷️ Telegram-family names by category (hub ForecastCategory).
+export function forecastCategoryLabel(category: string): string {
+  switch (category) {
+    case "daily":
+      return "府県天気予報";
+    case "overview":
+      return "天気概況";
+    case "weekly":
+      return "週間天気予報";
+    default:
+      return "天気予報";
+  }
+}
+
+// 🏷️ Telegram-family names by category (hub OutlookCategory).
+export function outlookCategoryLabel(category: string): string {
+  switch (category) {
+    case "possibility":
+      return "早期注意情報";
+    case "early-weather":
+      return "早期天候情報";
+    case "seasonal":
+      return "季節予報";
+    case "two-week":
+      return "2週間気温予報";
+    default:
+      return "見通し情報";
+  }
+}
+
+// 🏷️ Telegram-family names by category (hub MarineWarningCategory).
+export function marineWarningCategoryLabel(category: string): string {
+  switch (category) {
+    case "general":
+      return "全般海上警報";
+    case "local":
+      return "地方海上警報";
+    default:
+      return "海上警報";
+  }
+}
+
+// 🚢 Warning entries grouped by kind (document order kept), one
+// line per kind with its sea areas joined — the same grouping
+// the hub's generated headline uses.
+export function marineWarningLines(warnings: MarineWarningEntryValue[]): string[] {
+  const byName = new Map<string, string[]>();
+  for (const w of warnings) {
+    const areas = byName.get(w.name) ?? [];
+    for (const a of w.areas) if (!areas.includes(a)) areas.push(a);
+    byName.set(w.name, areas);
+  }
+  return [...byName.entries()].map(([name, areas]) => (areas.length > 0 ? `${name}: ${areas.join("、")}` : name));
+}
+
+export function marineWarningItem(v: MarineWarningValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: MARINE_COLOR,
+    title: v.title || "海上警報",
+    meta: metaLine([
+      `分類: ${marineWarningCategoryLabel(v.category)}`,
+      v.office ? `発表官署: ${v.office}` : null,
+      issuedMeta(v.reportDatetime),
+      v.validUntil ? `有効期限: ${v.validUntil}` : null,
+    ]),
+    lines: [...textLines(v.headline, v.text), ...marineWarningLines(v.warnings)],
+  };
+}
+
+export function marineForecastItem(v: MarineForecastValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: MARINE_COLOR,
+    title: v.title || "海上予報",
+    meta: metaLine([
+      v.areas.length > 0 ? `対象海域: ${v.areas.join("、")}` : null,
+      v.office ? `発表官署: ${v.office}` : null,
+      issuedMeta(v.reportDatetime),
+      v.validUntil ? `有効期限: ${v.validUntil}` : null,
+    ]),
+    // 📌 The headline falls back to the title hub-side; repeating
+    // it as a body line would only duplicate the panel title.
+    lines: [...textLines(v.headline && v.headline !== v.title ? v.headline : "", v.text), ...marineWarningLines(v.warnings)],
+  };
+}
+
+export function forecastItem(v: ForecastValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: FORECAST_COLOR,
+    title: v.title || "天気予報",
+    meta: metaLine([
+      `分類: ${forecastCategoryLabel(v.category)}`,
+      v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null,
+      v.office ? `発表官署: ${v.office}` : null,
+      issuedMeta(v.reportDatetime),
+      v.validUntil ? `有効期限: ${v.validUntil}` : null,
+    ]),
+    lines: textLines(v.headline && v.headline !== v.title ? v.headline : "", v.text),
+  };
+}
+
+export function outlookItem(v: OutlookValue): AdvisoryItem {
+  return {
+    key: v.key,
+    color: OUTLOOK_COLOR,
+    title: v.title || "見通し情報",
+    meta: metaLine([
+      `分類: ${outlookCategoryLabel(v.category)}`,
+      v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null,
+      v.office ? `発表官署: ${v.office}` : null,
+      issuedMeta(v.reportDatetime),
+      v.validUntil ? `有効期限: ${v.validUntil}` : null,
+    ]),
+    lines: textLines(v.headline && v.headline !== v.title ? v.headline : "", v.text),
+  };
+}
+
+// ==========================================
+// ⚡ Lightning (DESIGN #20)
+// ==========================================
+// 🎨 The chip colours are the JMA 雷ナウキャスト legend colours
+// themselves (the hub lib's tile palette: yellow / orange / red
+// / purple for activity 1–4), so the panel reads the same ladder
+// as the official nowcast map. The radar-tile overlay is a
+// future option (DESIGN #20); the panel is per-prefecture text.
+export function lightningColor(maxLevel: number): string {
+  switch (maxLevel) {
+    case 4:
+      return "#c800ff";
+    case 3:
+      return "#ff2800";
+    case 2:
+      return "#ffaa00";
+    case 1:
+      return "#faf500";
+    default:
+      return "#757575";
+  }
+}
+
+// 🏙️ Municipalities with activity, bounded like the other
+// panels (top entries by activity + ほかN市区町村）.
+export const LIGHTNING_MUNICIPALITY_LIMIT = 10;
+export function lightningMunicipalityLine(v: LightningValue, limit = LIGHTNING_MUNICIPALITY_LIMIT): string {
+  const shown = v.municipalities.slice(0, limit);
+  const rest = v.municipalities.length - shown.length;
+  const parts = shown.map((m) => `${m.name}（活動度${m.maxLevel}）`);
+  return `活動のある市区町村: ${parts.join("、")}${rest > 0 ? ` ほか${rest}市区町村` : ""}`;
+}
+
+// 🔢 Mesh counts per activity level, in level order.
+export function lightningLevelCountsLine(v: LightningValue): string {
+  const parts = Object.entries(v.levelCounts)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([level, count]) => `活動度${level}: ${count}`);
+  return parts.length > 0 ? `活動度別メッシュ数: ${parts.join("、")}` : "";
+}
+
+export function lightningItem(v: LightningValue): AdvisoryItem {
+  const lines: string[] = [];
+  if (v.municipalities.length > 0) lines.push(lightningMunicipalityLine(v));
+  const counts = lightningLevelCountsLine(v);
+  if (counts) lines.push(counts);
+  const valid = parseJstTime(v.validTime);
+  return {
+    key: v.key,
+    color: lightningColor(v.maxLevel),
+    title: `${v.prefName} ${v.maxLevelName || `活動度${v.maxLevel}`}`,
+    meta: metaLine([valid ? `解析時刻: ${fmtTime(valid)}` : null, v.meshCount > 0 ? `活動メッシュ: ${v.meshCount}` : null]),
+    lines,
+  };
+}
+
+// ==========================================
+// 🌊 Tide (DESIGN #20)
+// ==========================================
+// 🎨 The standard state follows the warning ladder: level5
+// （特別警報基準） purple and level4 （警報基準） red, as in the
+// warning / flood canons; below-standard takes a sea blue and a
+// station without standards the neutral grey.
+export function tideStandardStateColor(state: string): string {
+  switch (state) {
+    case "above-level5":
+      return "#8e24aa";
+    case "above-level4":
+      return "#d32f2f";
+    case "below":
+      return "#0288d1";
+    default:
+      return "#757575";
+  }
+}
+
+export function tideStandardStateLabel(state: string): string {
+  switch (state) {
+    case "above-level5":
+      return "特別警報基準超過";
+    case "above-level4":
+      return "警報基準超過";
+    case "below":
+      return "基準未満";
+    default:
+      return "基準なし";
+  }
+}
+
+// ==========================================
+// 🚒 FDMA damage reports (DESIGN #20)
+// ==========================================
+// 🔢 One figure cell: a blank in the source report is "―"
+// (unreported) and an explicit 0 stays "0" — the distinction is
+// the hub's contract and the tables must not blur it.
+export function fdmaFigure(n: number | null): string {
+  return n === null ? "―" : n.toLocaleString("ja-JP");
+}
+
+// 📋 The 13 standard columns, split into the human and housing
+// tables the panel renders (the source PDF's own grouping).
+export const FDMA_HUMAN_FIGURES: { key: keyof FdmaDamageFiguresValue; label: string }[] = [
+  { key: "deaths", label: "死者" },
+  { key: "deathsRelated", label: "災害関連死" },
+  { key: "missing", label: "行方不明" },
+  { key: "injuredSerious", label: "重傷" },
+  { key: "injuredMinor", label: "軽傷" },
+  { key: "injuredTotal", label: "負傷計" },
+  { key: "humanTotal", label: "人的計" },
+];
+
+export const FDMA_HOUSE_FIGURES: { key: keyof FdmaDamageFiguresValue; label: string }[] = [
+  { key: "housesDestroyed", label: "全壊" },
+  { key: "housesHalfDestroyed", label: "半壊" },
+  { key: "housesFloodAbove", label: "床上浸水" },
+  { key: "housesFloodBelow", label: "床下浸水" },
+  { key: "housesPartial", label: "一部破損" },
+  { key: "housesTotal", label: "住家計" },
+];
+
+// 🌊 A tide station's standard levels on one line (only the
+// levels the warning area defines appear).
+export function tideStandardLine(v: TideValue): string {
+  const parts: string[] = [];
+  if (v.standardLevel4Cm !== null) parts.push(`警報基準 ${v.standardLevel4Cm}cm`);
+  if (v.standardLevel5Cm !== null) parts.push(`特別警報基準 ${v.standardLevel5Cm}cm`);
+  return parts.join(" / ");
 }

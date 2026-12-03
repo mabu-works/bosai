@@ -14,6 +14,7 @@ import {
   activeEvacuations,
   activeFloods,
   activeHeatAlerts,
+  activeLightning,
   activePowerOutages,
   activeSediments,
   activeTelecomOutages,
@@ -24,8 +25,13 @@ import {
   dischargingDams,
   fetchA2sStatus,
   mergedQuakeList,
+  recentFdmaReports,
+  recentForecasts,
   recentLiftedEvacuations,
   recentLinearRains,
+  recentMarineForecasts,
+  recentMarineWarnings,
+  recentOutlooks,
   recentQuakeAdvisories,
   recentRecordRains,
   recentTornadoes,
@@ -36,10 +42,16 @@ import {
   riverAlerts,
   setA2sOnChange,
   startA2sStream,
+  tideStations,
   type A2sStatus,
   type EewValue,
+  type FdmaDamageFiguresValue,
+  type FdmaDamageRowValue,
 } from "@/lib/a2s";
 import {
+  FDMA_COLOR,
+  FDMA_HOUSE_FIGURES,
+  FDMA_HUMAN_FIGURES,
   damAdvisoryItem,
   eewLgForecastLabel,
   evacuationColor,
@@ -47,10 +59,16 @@ import {
   evacuationLevelLabel,
   evacuationSourceLabel,
   evacuationTitle,
+  fdmaFigure,
   floodAdvisoryItem,
+  forecastItem,
   heatAdvisoryItem,
   issuedMeta,
+  lightningItem,
   linearRainAdvisoryItem,
+  marineForecastItem,
+  marineWarningItem,
+  outlookItem,
   powerOutageItem,
   quakeAdvisoryItem,
   quakeLgSummary,
@@ -58,6 +76,9 @@ import {
   riverAdvisoryItem,
   sedimentAdvisoryItem,
   telecomOutageItem,
+  tideStandardLine,
+  tideStandardStateColor,
+  tideStandardStateLabel,
   tornadoAdvisoryItem,
   volcanoAdvisoryItem,
   weatherInfoItem,
@@ -151,6 +172,201 @@ function AdvisorySection({ title, items }: { title: string; items: AdvisoryItem[
   );
 }
 
+// 🚒 One FDMA damage table （人的 or 住家）: prefecture rows plus
+// the total row. Blank source cells render "―" (unreported) via
+// fdmaFigure; the distinction from an explicit 0 is the point of
+// the table, so no cell is ever dropped.
+function FdmaDamageTable({
+  caption,
+  figures,
+  rows,
+  total,
+}: {
+  caption: string;
+  figures: { key: keyof FdmaDamageFiguresValue; label: string }[];
+  rows: FdmaDamageRowValue[];
+  total: FdmaDamageRowValue;
+}) {
+  return (
+    <>
+      <h4>{caption}</h4>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>都道府県</th>
+            {figures.map((f) => (
+              <th key={f.key}>{f.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[...rows, total].map((row) => (
+            <tr key={row.name}>
+              <td>{row.name}</td>
+              {figures.map((f) => (
+                <td key={f.key}>{fdmaFigure(row[f.key])}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+// 🚒 The FDMA damage-report panel (DESIGN #20): a dedicated
+// section, not the generic advisory shape — the structured
+// damage tables are the content. HQ entries are bounded like
+// the other panels' lists.
+const FDMA_HQ_LIMIT = 10;
+function FdmaSection() {
+  const reports = recentFdmaReports(3);
+  if (reports.length === 0) return null;
+  return (
+    <section className="card">
+      <h2>災害被害報（消防庁）</h2>
+      {reports.map((v) => {
+        const hqShown = v.hq.slice(0, FDMA_HQ_LIMIT);
+        const hqRest = v.hq.length - hqShown.length;
+        return (
+          <div key={v.key} className="advisory-block">
+            <h3>
+              <span className="kind-chip" style={{ background: FDMA_COLOR }} aria-hidden="true" />
+              {v.titleCore}（第{v.reportNo}報）
+            </h3>
+            <p className="muted">
+              {[
+                `${fmtDateTime(v.publishedAt)}公表`,
+                v.issuer,
+                v.areas.length > 0 ? `対象地域: ${v.areas.join("、")}` : null,
+              ]
+                .filter(Boolean)
+                .join(" ／ ")}
+            </p>
+            <FdmaDamageTable caption="人的被害" figures={FDMA_HUMAN_FIGURES} rows={v.damagePrefectures} total={v.damageTotal} />
+            <FdmaDamageTable caption="住家被害" figures={FDMA_HOUSE_FIGURES} rows={v.damagePrefectures} total={v.damageTotal} />
+            {v.evacuationNote ? <p>{v.evacuationNote}</p> : null}
+            {v.evacuationPrefectures.length > 0 ? (
+              <>
+                <h4>避難指示等の状況</h4>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>都道府県</th>
+                      <th>緊急安全確保 市区町村</th>
+                      <th>緊急安全確保 世帯</th>
+                      <th>緊急安全確保 人数</th>
+                      <th>避難指示 市区町村</th>
+                      <th>避難指示 世帯</th>
+                      <th>避難指示 人数</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...v.evacuationPrefectures, ...(v.evacuationTotal ? [v.evacuationTotal] : [])].map((row) => (
+                      <tr key={row.name}>
+                        <td>{row.name}</td>
+                        <td>{fdmaFigure(row.emergencyMunicipalities)}</td>
+                        <td>{fdmaFigure(row.emergencyHouseholds)}</td>
+                        <td>{fdmaFigure(row.emergencyPersons)}</td>
+                        <td>{fdmaFigure(row.instructionMunicipalities)}</td>
+                        <td>{fdmaFigure(row.instructionHouseholds)}</td>
+                        <td>{fdmaFigure(row.instructionPersons)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            ) : null}
+            {hqShown.length > 0 ? (
+              <p>
+                災害対策本部等:{" "}
+                {hqShown
+                  .map(
+                    (h) =>
+                      `${h.prefecture}${h.body ? ` ${h.body}` : ""}${h.establishedText ? `（${h.establishedText}設置${h.abolishedText ? `、${h.abolishedText}廃止` : ""}）` : ""}`
+                  )
+                  .join("、")}
+                {hqRest > 0 ? ` ほか${hqRest}件` : ""}
+              </p>
+            ) : null}
+            {v.sourceUrl ? (
+              <p className="muted">
+                出典:{" "}
+                <a href={v.sourceUrl} target="_blank" rel="noreferrer">
+                  消防庁 被害報（PDF）
+                </a>
+                ｜A.A.S 編集電文
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// 🌊 The tide station table (DESIGN #20): all retained stations
+// in the accessor's order (warning-standard stations first, then
+// today's largest departures), bounded for the dashboard with
+// the full count stated. Levels are cm on each station's datum.
+const TIDE_TABLE_LIMIT = 30;
+function TideSection() {
+  const stations = tideStations();
+  if (stations.length === 0) return null;
+  const shown = stations.slice(0, TIDE_TABLE_LIMIT);
+  const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  return (
+    <section className="card">
+      <h2>潮位観測情報</h2>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>観測点</th>
+            <th>運営</th>
+            <th>潮位</th>
+            <th>天文潮位</th>
+            <th>偏差</th>
+            <th>本日最大（潮位／偏差）</th>
+            <th>観測時刻</th>
+            <th>基準</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((v) => (
+            <tr key={v.key}>
+              <td>
+                {v.stationName}
+                {v.cityName ? `（${v.cityName}）` : ""}
+              </td>
+              <td>{v.operatorName}</td>
+              <td>{v.levelCm}cm</td>
+              <td>{v.astroCm}cm</td>
+              <td>{signed(v.departureCm)}cm</td>
+              <td>
+                {v.maxLevelCm}cm／{signed(v.maxDepartureCm)}cm
+              </td>
+              <td>{fmtDateTime(v.observedAt)}</td>
+              <td>
+                <span className="kind-chip" style={{ background: tideStandardStateColor(v.standardState) }} aria-hidden="true" />{" "}
+                {tideStandardStateLabel(v.standardState)}
+                {tideStandardLine(v) ? (
+                  <>
+                    <br />
+                    <span className="muted">{tideStandardLine(v)}</span>
+                  </>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">
+        全{stations.length}地点{shown.length < stations.length ? `（偏差の大きい上位${shown.length}地点を表示）` : ""}。潮位は各観測点の基準面からの値です。
+      </p>
+    </section>
+  );
+}
+
 interface WeatherPoint {
   name: string;
   lat: number;
@@ -177,9 +393,9 @@ export default function Dashboard() {
     startA2sStream();
     const refresh = () => {
       void refreshA2sEvents();
-      // 🏞️ River / dam current values are REST-only (the hub
-      // excludes them from the SSE replay), so they are seeded by
-      // their own kind queries on the same cycle.
+      // 🏞️ River / dam / tide current values are REST-only (the
+      // hub excludes them from the SSE replay), so they are seeded
+      // by their own kind queries on the same cycle.
       void refreshA2sWaterEvents();
       void fetchA2sStatus().then((s) => {
         if (s) setStatus(s);
@@ -310,6 +526,15 @@ export default function Dashboard() {
   // 📶 Telecom outages (DESIGN #19): the active set, like power
   // outages — a recovered delivery removes the carrier's entry.
   const telecomOutages = activeTelecomOutages();
+  // 📋 Parity expansion kinds (DESIGN #20): the hub v0.12.0
+  // telegram kinds as recent lists, lightning as the active set.
+  // Tide and FDMA reports render through their dedicated sections
+  // below (station table / damage tables).
+  const forecasts = recentForecasts(5);
+  const outlooks = recentOutlooks(5);
+  const marineWarnings = recentMarineWarnings(5);
+  const marineForecasts = recentMarineForecasts(5);
+  const lightning = activeLightning();
   // 🏔️ Sediment is one event per municipality; the dashboard
   // groups the active set by prefecture (cities joined), keeping
   // the newest headline per prefecture.
@@ -765,10 +990,17 @@ export default function Dashboard() {
       <AdvisorySection title="記録的短時間大雨情報" items={recordRains.map(recordRainAdvisoryItem)} />
       <AdvisorySection title="顕著な大雨に関する情報" items={linearRains.map(linearRainAdvisoryItem)} />
       <AdvisorySection title="気象情報" items={weatherInfos.map(weatherInfoItem)} />
+      <AdvisorySection title="天気予報" items={forecasts.map(forecastItem)} />
+      <AdvisorySection title="見通し情報" items={outlooks.map(outlookItem)} />
+      <AdvisorySection title="海上警報" items={marineWarnings.map(marineWarningItem)} />
+      <AdvisorySection title="海上予報" items={marineForecasts.map(marineForecastItem)} />
+      <AdvisorySection title="雷活動度" items={lightning.map(lightningItem)} />
       <AdvisorySection title="火山情報" items={volcanoes.map(volcanoAdvisoryItem)} />
       <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
       <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
       <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} />
+      <TideSection />
+      <FdmaSection />
 
       <p className="status-line muted">
         {status?.eewDelivery ? "A.A.S: 接続中（EEW配信あり）" : "A.A.S: 接続中"}
