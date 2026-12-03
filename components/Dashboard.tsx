@@ -1160,7 +1160,7 @@ export default function Dashboard() {
       ) : null}
 
       <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} limit={20} />
-      <AdvisorySection title="通信障害" items={telecomOutages.map(telecomOutageItem)} limit={20} />
+      <AdvisorySection title="通信障害情報" items={telecomOutages.map(telecomOutageItem)} limit={20} />
       <AdvisorySection title="地震関連の臨時・解説情報" items={quakeAdvisories.map(quakeAdvisoryItem)} />
       <AdvisorySection title="指定河川洪水予報" items={floods.map(floodAdvisoryItem)} />
       <AdvisorySection title="土砂災害警戒情報" items={sedimentItems} />
