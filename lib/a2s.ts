@@ -5,7 +5,10 @@
    exception). The contract is defined by the aegis-alert-system repo's
    API.md. Semantics follow the verified reference behaviour:
    - SSE is the primary channel; REST `since=` recovers anything missed.
-   - An event is a duplicate when its key + updatedAt pair is already seen.
+   - An event is a duplicate when it has already been seen: by the
+     hub's stable event `id` when the event carries one (the id never
+     changes across hub-side merges or revisions, while `key` can),
+     otherwise by the legacy key + updatedAt pair (判断記録 #23).
    - The browser holds no credential: it only talks to the same-origin
      proxy (lib/config.ts), which attaches the token server-side.
    When no endpoint is configured the client reports enabled=false and the
@@ -26,6 +29,9 @@ export interface A2sConfig {
 export type A2sEvent = {
   kind: string;
   key: string;
+  // 🆔 The hub's stable event id (assigned once at creation, never
+  // changed by merges or revisions). Absent on pre-id payloads.
+  id?: unknown;
   updatedAt?: unknown;
   [name: string]: unknown;
 };
@@ -1910,8 +1916,62 @@ function capByTime<T>(map: Map<string, T>, timeOf: (v: T) => string): void {
   const sorted = [...map.entries()].sort((a, b) => (timeOf(a[1]) < timeOf(b[1]) ? -1 : timeOf(a[1]) > timeOf(b[1]) ? 1 : 0));
   for (const [key] of sorted.slice(0, map.size - LIST_KIND_CAP)) map.delete(key);
 }
-// 🔍 Duplicate detection: key + updatedAt.
+// 🔍 Duplicate detection (判断記録 #23): the hub's stable event id
+// is the primary identity. The hub assigns `id` once at creation and
+// never changes it — in particular not when it merges two source
+// events into one (the survivor keeps its id while its `key`, which
+// embeds source-specific fields, may be replaced). Keying identity
+// on `key` alone therefore re-displays a merged event as new. The
+// id map below remembers, per id, the storage key and updatedAt of
+// the newest applied revision: the same id + updatedAt is a
+// duplicate whatever the key now says, and a newer updatedAt under a
+// changed key replaces the entry stored under the old key.
+// Events without an id (pre-id payloads) keep the legacy behaviour:
+// identity is the key + updatedAt pair.
+interface A2sSeenIdentity {
+  key: string;
+  updatedAt: string;
+}
+const a2sSeenById = new Map<string, A2sSeenIdentity>();
 const a2sSeenUpdatedAt = new Map<string, string>();
+
+// 🆔 The event's stable hub id, or null when it carries none (only a
+// non-empty string counts; anything else falls back to legacy).
+function stableA2sEventId(ev: A2sEvent): string | null {
+  return typeof ev.id === "string" && ev.id !== "" ? ev.id : null;
+}
+
+// 🗑️ Drop one storage key from every key-keyed value map. Used when
+// an event's key changes under a stable id: the superseded entry
+// must not linger next to its replacement. (EEW / tsunami are
+// singletons merged by their own rules, not key-keyed.)
+function deleteA2sStoredKey(key: string): void {
+  a2sQuakeRecords.delete(key);
+  a2sWarningValues.delete(key);
+  a2sTyphoonValues.delete(key);
+  a2sFloodValues.delete(key);
+  a2sSedimentValues.delete(key);
+  a2sTornadoValues.delete(key);
+  a2sRecordRainValues.delete(key);
+  a2sLinearRainValues.delete(key);
+  a2sVolcanoValues.delete(key);
+  a2sRiverValues.delete(key);
+  a2sDamValues.delete(key);
+  a2sHeatValues.delete(key);
+  a2sEvacuationValues.delete(key);
+  a2sEvacuationLifted.delete(key);
+  a2sQuakeAdvisoryValues.delete(key);
+  a2sWeatherInfoValues.delete(key);
+  a2sPowerOutageValues.delete(key);
+  a2sTelecomOutageValues.delete(key);
+  a2sTideValues.delete(key);
+  a2sLightningValues.delete(key);
+  a2sFdmaReportValues.delete(key);
+  a2sMarineWarningValues.delete(key);
+  a2sMarineForecastValues.delete(key);
+  a2sForecastValues.delete(key);
+  a2sOutlookValues.delete(key);
+}
 // 🕐 The newest updatedAt seen, used as the REST `since=` lower bound.
 let a2sLastUpdatedAt: string | null = null;
 // 🔄 Change hook the page installs to re-render.
@@ -2018,6 +2078,7 @@ export function resetA2sStore(): void {
   a2sForecastValues.clear();
   a2sOutlookValues.clear();
   a2sSeenUpdatedAt.clear();
+  a2sSeenById.clear();
   a2sEewValue = null;
   a2sTsunamiValue = null;
   a2sLastUpdatedAt = null;
@@ -2258,11 +2319,36 @@ export function recentOutlooks(limit = 10): OutlookValue[] {
 }
 
 // 📥 Apply one event to the store. Returns "applied" (state changed),
-// "duplicate" (key + updatedAt already seen) or "invalid" (bad shape).
+// "duplicate" (already seen — by stable id when the event carries
+// one, else by the legacy key + updatedAt pair) or "invalid".
 export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" {
   if (!isA2sEvent(ev)) return "invalid";
   const updatedAt = typeof ev.updatedAt === "string" ? ev.updatedAt : "";
-  if (a2sSeenUpdatedAt.has(ev.key) && a2sSeenUpdatedAt.get(ev.key) === updatedAt) return "duplicate";
+  const stableId = stableA2sEventId(ev);
+  // 🗑️ Storage key of the previous revision, set when this event's
+  // key changed under its stable id; the superseded entry is dropped
+  // once the new revision has been applied (see the tail below).
+  let supersededKey: string | null = null;
+  if (stableId !== null) {
+    const seen = a2sSeenById.get(stableId);
+    if (seen) {
+      // 📌 The same revision again (whatever key it now arrives
+      // under — the hub-merge case), a revision with no ordering
+      // information, or a stale revision a newer applied one already
+      // superseded: nothing to do.
+      if (seen.updatedAt === updatedAt || updatedAt === "" || (seen.updatedAt !== "" && updatedAt < seen.updatedAt))
+        return "duplicate";
+      if (seen.key !== ev.key) supersededKey = seen.key;
+    } else if (a2sSeenUpdatedAt.get(ev.key) === updatedAt) {
+      // 📌 First sighting with an id of an event already applied
+      // without one under the same key + updatedAt: adopt the id as
+      // its identity and treat this delivery as a duplicate.
+      a2sSeenById.set(stableId, { key: ev.key, updatedAt });
+      return "duplicate";
+    }
+  } else if (a2sSeenUpdatedAt.has(ev.key) && a2sSeenUpdatedAt.get(ev.key) === updatedAt) {
+    return "duplicate";
+  }
   if (ev.kind === "quake") {
     const converted = a2sQuakeToRecord(ev);
     if (!converted) return "invalid";
@@ -2413,6 +2499,14 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
   } else {
     return "invalid";
   }
+  if (supersededKey !== null) {
+    // 📌 The event moved to a new key under its stable id: drop the
+    // entry stored under the old key so the event is not displayed
+    // twice (the new revision was stored under ev.key above).
+    deleteA2sStoredKey(supersededKey);
+    a2sSeenUpdatedAt.delete(supersededKey);
+  }
+  if (stableId !== null) a2sSeenById.set(stableId, { key: ev.key, updatedAt });
   a2sSeenUpdatedAt.set(ev.key, updatedAt);
   // 📌 River / dam / tide observations are snapshot reference data with
   // constantly advancing updatedAt values; letting them move the

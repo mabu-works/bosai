@@ -21,6 +21,7 @@ import {
   mergeEewValue,
   mergeQuakeRecords,
   mergeTsunamiValue,
+  mergedQuakeList,
   parseA2sConfig,
   refreshA2sEvents,
   refreshA2sWaterEvents,
@@ -404,6 +405,68 @@ describe("event store", () => {
     expect(applyA2sEvent(ev)).toBe("applied");
     expect(applyA2sEvent(ev)).toBe("duplicate");
     expect(applyA2sEvent(quakeEvent({ updatedAt: "2026-11-28T07:07:00.000Z" }))).toBe("applied");
+  });
+  const warnEvent = (over: Record<string, unknown> = {}) => ({
+    kind: "warning",
+    key: "warning:430000:430030",
+    updatedAt: "2026-11-28T07:00:00.000Z",
+    prefName: "宮城県",
+    areaName: "東部",
+    headline: "大雨警報",
+    maxSeverity: 3,
+    released: false,
+    warnings: [{ code: "03", name: "大雨警報", status: "発表", severity: 3 }],
+    ...over,
+  });
+  it("dedupes by stable id even when a hub merge changes the key (判断記録 #23)", () => {
+    expect(applyA2sEvent(quakeEvent({ id: "quake:stable-1" }))).toBe("applied");
+    // Same id + same updatedAt under a replaced key (the hub merged
+    // two source events and the survivor kept its id but not its
+    // key): a duplicate, not a second display.
+    expect(applyA2sEvent(quakeEvent({ id: "quake:stable-1", key: "551:2026/11/28 07:05:00|@38.3,141.7" }))).toBe(
+      "duplicate"
+    );
+    expect(mergedQuakeList(10)).toHaveLength(1);
+  });
+  it("applies a newer revision under a changed key and replaces the old entry (判断記録 #23)", () => {
+    expect(applyA2sEvent(warnEvent({ id: "warning:stable-1" }))).toBe("applied");
+    expect(activeWarnings()).toHaveLength(1);
+    const revised = warnEvent({
+      id: "warning:stable-1",
+      key: "warning:430000:430031",
+      updatedAt: "2026-11-28T08:00:00.000Z",
+      headline: "洪水警報",
+    });
+    expect(applyA2sEvent(revised)).toBe("applied");
+    // The old key's entry was replaced, not kept alongside: still
+    // one warning, carrying the revision's headline.
+    expect(activeWarnings()).toHaveLength(1);
+    expect(activeWarnings()[0].headline).toBe("洪水警報");
+    expect(applyA2sEvent(revised)).toBe("duplicate");
+  });
+  it("treats a stale revision (same id, older updatedAt) as a duplicate (判断記録 #23)", () => {
+    expect(applyA2sEvent(warnEvent({ id: "warning:stable-2", updatedAt: "2026-11-28T08:00:00.000Z" }))).toBe("applied");
+    expect(applyA2sEvent(warnEvent({ id: "warning:stable-2", updatedAt: "2026-11-28T07:00:00.000Z" }))).toBe(
+      "duplicate"
+    );
+    expect(activeWarnings()).toHaveLength(1);
+  });
+  it("keeps the legacy key + updatedAt identity for events without an id (判断記録 #23)", () => {
+    const ev = warnEvent();
+    expect(applyA2sEvent(ev)).toBe("applied");
+    expect(applyA2sEvent(ev)).toBe("duplicate");
+    // Without an id the key IS the identity: the same updatedAt
+    // under a different key is a different event.
+    expect(applyA2sEvent(warnEvent({ key: "warning:430000:430099" }))).toBe("applied");
+    expect(activeWarnings()).toHaveLength(2);
+  });
+  it("adopts the stable id of an event first applied without one (判断記録 #23)", () => {
+    expect(applyA2sEvent(warnEvent())).toBe("applied");
+    expect(applyA2sEvent(warnEvent({ id: "warning:stable-3" }))).toBe("duplicate");
+    // After adoption the id governs: a key change at the same
+    // updatedAt is a duplicate too.
+    expect(applyA2sEvent(warnEvent({ id: "warning:stable-3", key: "warning:430000:430077" }))).toBe("duplicate");
+    expect(activeWarnings()).toHaveLength(1);
   });
   it("rejects invalid events", () => {
     expect(applyA2sEvent({ kind: "quake" })).toBe("invalid");
