@@ -72,6 +72,25 @@ export const JMA_NOWCAST_TILE_URL =
 export const RADAR_STALE_MS = 20 * 60_000;
 
 // ==========================================
+// 📋 List display caps
+// ==========================================
+// 📋 Dashboard list sections (DESIGN #22): bulk sections lead
+// with a summary — the newest `limit` items plus the total count —
+// and expand client-side (the data is already fetched). Returns
+// the visible slice and how many items stay hidden; with no limit
+// or when expanded, everything is shown.
+export function cappedItems<T>(
+  items: readonly T[],
+  limit: number | undefined,
+  expanded: boolean,
+): { shown: T[]; hiddenCount: number } {
+  if (limit === undefined || expanded || items.length <= limit) {
+    return { shown: [...items], hiddenCount: 0 };
+  }
+  return { shown: items.slice(0, limit), hiddenCount: items.length - limit };
+}
+
+// ==========================================
 // 🏷️ Display tables
 // ==========================================
 // 📈 Intensity code → web label ("5弱" style; maps use the bot's "5-"

@@ -88,6 +88,7 @@ import {
   type AdvisoryItem,
 } from "@/lib/kind-labels";
 import {
+  cappedItems,
   EEW_BANNER_WINDOW_MS,
   EVACUATION_LIFTED_WINDOW_MS,
   FORECAST_MODEL_NOTE,
@@ -158,12 +159,31 @@ function eewHeadline(eew: EewValue): string {
 // generic advisory items (lib/kind-labels.ts): a colour chip in the
 // bot's severity colour, the title, a meta line and body lines.
 // Kinds without a bosai map surface ship as this panel/list form.
-function AdvisorySection({ title, items }: { title: string; items: AdvisoryItem[] }) {
+// 📋 Display volume (DESIGN #22): sections whose kind is bulk /
+// periodic pass a `limit` and lead with a summary — the newest
+// `limit` items, the total count and the section's newest source
+// timestamp — with a client-side expand for the rest. Alert-grade
+// sections omit the limit and always render in full.
+function AdvisorySection({
+  title,
+  items,
+  limit,
+  updatedAt,
+}: {
+  title: string;
+  items: AdvisoryItem[];
+  limit?: number;
+  updatedAt?: string | null;
+}) {
+  const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
+  const { shown, hiddenCount } = cappedItems(items, limit, expanded);
+  const collapsible = limit !== undefined && items.length > limit;
   return (
     <section className="card">
       <h2>{title}</h2>
-      {items.map((item) => (
+      {updatedAt ? <p className="muted">最終更新 {fmtDateTime(updatedAt)}</p> : null}
+      {shown.map((item) => (
         <div key={item.key} className="advisory-block">
           <h3>
             <span className="kind-chip" style={{ background: item.color }} aria-hidden="true" />
@@ -175,6 +195,21 @@ function AdvisorySection({ title, items }: { title: string; items: AdvisoryItem[
           ))}
         </div>
       ))}
+      {hiddenCount > 0 ? (
+        <p className="muted">
+          全{items.length}件中 {shown.length}件を表示{" "}
+          <button type="button" onClick={() => setExpanded(true)}>
+            すべて表示
+          </button>
+        </p>
+      ) : collapsible && expanded ? (
+        <p className="muted">
+          全{items.length}件を表示中{" "}
+          <button type="button" onClick={() => setExpanded(false)}>
+            一部のみ表示
+          </button>
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -315,12 +350,22 @@ function FdmaSection() {
 // 🌊 The tide station table (DESIGN #20): all retained stations
 // in the accessor's order (warning-standard stations first, then
 // today's largest departures), bounded for the dashboard with
-// the full count stated. Levels are cm on each station's datum.
+// the full count stated — the bound is a summary-first cap with
+// a client-side expand since DESIGN #22. Levels are cm on each
+// station's datum.
 const TIDE_TABLE_LIMIT = 30;
 function TideSection() {
+  const [expanded, setExpanded] = useState(false);
   const stations = tideStations();
   if (stations.length === 0) return null;
-  const shown = stations.slice(0, TIDE_TABLE_LIMIT);
+  // 📋 Summary-first like the other bulk sections (DESIGN #22):
+  // the accessor's order (warning-standard stations first) keeps
+  // the most relevant stations in the collapsed view.
+  const { shown } = cappedItems(stations, TIDE_TABLE_LIMIT, expanded);
+  const latestObserved = stations.reduce<string | null>(
+    (acc, v) => (acc === null || v.observedAt > acc ? v.observedAt : acc),
+    null,
+  );
   const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
   return (
     <section className="card">
@@ -369,6 +414,15 @@ function TideSection() {
       </table>
       <p className="muted">
         全{stations.length}地点{shown.length < stations.length ? `（偏差の大きい上位${shown.length}地点を表示）` : ""}。潮位は各観測点の基準面からの値です。
+        {latestObserved ? ` 最新の観測は ${fmtDateTime(latestObserved)}。` : ""}
+        {stations.length > TIDE_TABLE_LIMIT ? (
+          <>
+            {" "}
+            <button type="button" onClick={() => setExpanded((e) => !e)}>
+              {expanded ? "上位30地点のみ表示" : "すべて表示"}
+            </button>
+          </>
+        ) : null}
       </p>
     </section>
   );
@@ -590,10 +644,14 @@ export default function Dashboard() {
   // telegram kinds as recent lists, lightning as the active set.
   // Tide and FDMA reports render through their dedicated sections
   // below (station table / damage tables).
-  const forecasts = recentForecasts(5);
-  const outlooks = recentOutlooks(5);
-  const marineWarnings = recentMarineWarnings(5);
-  const marineForecasts = recentMarineForecasts(5);
+  // 📋 The bulk telegram kinds are fetched at the store's full
+  // retention (100) and capped at render time instead (DESIGN
+  // #22): the section leads with the newest 5 and expands
+  // client-side, so the count it shows is the real one.
+  const forecasts = recentForecasts(100);
+  const outlooks = recentOutlooks(100);
+  const marineWarnings = recentMarineWarnings(100);
+  const marineForecasts = recentMarineForecasts(100);
   const lightning = activeLightning();
   // 🏔️ Sediment is one event per municipality; the dashboard
   // groups the active set by prefecture (cities joined), keeping
@@ -1070,8 +1128,8 @@ export default function Dashboard() {
         </section>
       ) : null}
 
-      <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} />
-      <AdvisorySection title="通信障害" items={telecomOutages.map(telecomOutageItem)} />
+      <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} limit={20} />
+      <AdvisorySection title="通信障害" items={telecomOutages.map(telecomOutageItem)} limit={20} />
       <AdvisorySection title="地震関連の臨時・解説情報" items={quakeAdvisories.map(quakeAdvisoryItem)} />
       <AdvisorySection title="指定河川洪水予報" items={floods.map(floodAdvisoryItem)} />
       <AdvisorySection title="土砂災害警戒情報" items={sedimentItems} />
@@ -1079,11 +1137,31 @@ export default function Dashboard() {
       <AdvisorySection title="記録的短時間大雨情報" items={recordRains.map(recordRainAdvisoryItem)} />
       <AdvisorySection title="顕著な大雨に関する情報" items={linearRains.map(linearRainAdvisoryItem)} />
       <AdvisorySection title="気象情報" items={weatherInfos.map(weatherInfoItem)} />
-      <AdvisorySection title="天気予報" items={forecasts.map(forecastItem)} />
-      <AdvisorySection title="見通し情報" items={outlooks.map(outlookItem)} />
-      <AdvisorySection title="海上警報" items={marineWarnings.map(marineWarningItem)} />
-      <AdvisorySection title="海上予報" items={marineForecasts.map(marineForecastItem)} />
-      <AdvisorySection title="雷活動度" items={lightning.map(lightningItem)} />
+      <AdvisorySection
+        title="天気予報"
+        items={forecasts.map(forecastItem)}
+        limit={5}
+        updatedAt={forecasts[0]?.reportDatetime ?? null}
+      />
+      <AdvisorySection
+        title="見通し情報"
+        items={outlooks.map(outlookItem)}
+        limit={5}
+        updatedAt={outlooks[0]?.reportDatetime ?? null}
+      />
+      <AdvisorySection
+        title="海上警報"
+        items={marineWarnings.map(marineWarningItem)}
+        limit={5}
+        updatedAt={marineWarnings[0]?.reportDatetime ?? null}
+      />
+      <AdvisorySection
+        title="海上予報"
+        items={marineForecasts.map(marineForecastItem)}
+        limit={5}
+        updatedAt={marineForecasts[0]?.reportDatetime ?? null}
+      />
+      <AdvisorySection title="雷活動度" items={lightning.map(lightningItem)} limit={20} />
       <AdvisorySection title="火山情報" items={volcanoes.map(volcanoAdvisoryItem)} />
       <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
       <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
