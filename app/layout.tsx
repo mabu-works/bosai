@@ -8,7 +8,7 @@ import { GENERAL_SOURCE_CREDIT } from "@/lib/attribution";
 
 export const metadata: Metadata = {
   title: { default: "bosai", template: "%s | bosai" },
-  description: "地震・津波・緊急地震速報・気象警報・台風・河川・停電・通信障害など、A.A.S が保持する全26種別と天気をまとめて表示する防災情報サイト",
+  description: "地震・津波・緊急地震速報・気象警報・台風・河川・停電・通信障害など、A.A.S が保持する全27種別と天気をまとめて表示する防災情報サイト",
   manifest: "/manifest.webmanifest",
 };
 

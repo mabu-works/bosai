@@ -54,6 +54,9 @@ export function tsunamiBannerVisible(
 // 🏃 A lifted evacuation order stays visible as a lift notice for the
 // same 6 hours (the active set itself drops it immediately).
 export const EVACUATION_LIFTED_WINDOW_MS = 6 * 60 * 60_000;
+// 🛣️ A lifted road closure stays visible as a lift notice for the
+// same 6 hours (DESIGN #24; the active set drops it immediately).
+export const ROAD_CLOSURE_LIFTED_WINDOW_MS = 6 * 60 * 60_000;
 // 🌋 Quakes at the same time whose hypocentres are within 30 km are
 // treated as the same event even when the reported names differ.
 export const HYPOCENTER_NEAR_KM = 30;

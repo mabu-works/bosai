@@ -18,6 +18,7 @@ import {
   activeHeatAlerts,
   activeLightning,
   activePowerOutages,
+  activeRoadClosures,
   activeSediments,
   activeTelecomOutages,
   activeTyphoons,
@@ -30,6 +31,7 @@ import {
   recentFdmaReports,
   recentForecasts,
   recentLiftedEvacuations,
+  recentLiftedRoadClosures,
   recentLinearRains,
   recentMarineForecasts,
   recentMarineWarnings,
@@ -40,9 +42,11 @@ import {
   recentVolcanoes,
   recentWeatherInfos,
   refreshA2sEvents,
+  refreshA2sRoadClosureEvents,
   refreshA2sWaterEvents,
   riverAlerts,
   riverRecordCount,
+  roadClosureRecordCount,
   setA2sOnChange,
   startA2sStream,
   tideStations,
@@ -77,6 +81,7 @@ import {
   quakeLgSummary,
   recordRainAdvisoryItem,
   riverAdvisoryItem,
+  roadClosureItem,
   sedimentAdvisoryItem,
   telecomOutageItem,
   tideStandardLine,
@@ -96,6 +101,7 @@ import {
   GRADE_LABELS,
   RADAR_REFRESH_MS,
   REFRESH_MS,
+  ROAD_CLOSURE_LIFTED_WINDOW_MS,
   TSUNAMI_CANCEL_BANNER_WINDOW_MS,
   tsunamiKindLabel,
   WMO_EMOJI,
@@ -471,6 +477,10 @@ export default function Dashboard() {
       // hub excludes them from the SSE replay), so they are seeded
       // by their own kind queries on the same cycle.
       void refreshA2sWaterEvents();
+      // 🛣️ Road closures are REST-only the same way (a ~1,300-
+      // record snapshot the hub excludes from the SSE replay);
+      // lifts alone arrive live over SSE.
+      void refreshA2sRoadClosureEvents();
       void fetchA2sStatus()
         .then((s) => {
           if (s) setStatus(s);
@@ -653,6 +663,20 @@ export default function Dashboard() {
   const marineWarnings = recentMarineWarnings(100);
   const marineForecasts = recentMarineForecasts(100);
   const lightning = activeLightning();
+  // 🛣️ Road closures (DESIGN #24): the active snapshot (~1,300
+  // records) as a summary-first section like the other bulk kinds
+  // (DESIGN #22), plus the closures lifted while the page was
+  // open as lift notices inside the same 6-hour window the
+  // evacuation lifts use.
+  const roadClosures = activeRoadClosures();
+  const liftedRoadClosures = recentLiftedRoadClosures().filter((v) => {
+    const t = parseAnyTime(v.updatedAt)?.getTime() ?? null;
+    return t !== null && nowMs - t <= ROAD_CLOSURE_LIFTED_WINDOW_MS && t - nowMs <= 60_000;
+  });
+  const roadClosureNewest = roadClosures.reduce<string | null>(
+    (max, v) => (max === null || v.time > max ? v.time : max),
+    null
+  );
   // 🏔️ Sediment is one event per municipality; the dashboard
   // groups the active set by prefecture (cities joined), keeping
   // the newest headline per prefecture.
@@ -698,6 +722,13 @@ export default function Dashboard() {
   const riverTotal = status?.counts?.river ?? null;
   const riverApplied = riverRecordCount();
   const riverPartial = riverTotal !== null && riverTotal > 0 && riverApplied < riverTotal;
+  // 🛣️ Road-closure coverage, the same comparison: records held
+  // here vs the hub's retained count from the status. Below full
+  // coverage the closure list may be incomplete, and the page
+  // says so.
+  const roadClosureTotal = status?.counts?.["road-closure"] ?? null;
+  const roadClosureApplied = roadClosureRecordCount();
+  const roadClosurePartial = roadClosureTotal !== null && roadClosureTotal > 0 && roadClosureApplied < roadClosureTotal;
   // 🌧️ Radar freshness, recomputed on every render from nowMs.
   const radarFresh = radarValidMs !== null ? radarFreshness(new Date(radarValidMs), nowMs) : null;
 
@@ -1172,6 +1203,19 @@ export default function Dashboard() {
           観測点）。氾濫注意を超えた観測点がまだ表示されていない場合があります。
         </p>
       ) : null}
+      <AdvisorySection
+        title="道路規制情報"
+        items={roadClosures.map(roadClosureItem)}
+        limit={20}
+        updatedAt={roadClosureNewest}
+      />
+      {roadClosurePartial ? (
+        <p className="muted">
+          道路規制情報は取得途中です（{roadClosureApplied.toLocaleString("ja-JP")} /{" "}
+          {roadClosureTotal.toLocaleString("ja-JP")} 件）。まだ表示されていない規制がある場合があります。
+        </p>
+      ) : null}
+      <AdvisorySection title="道路規制情報（解除）" items={liftedRoadClosures.map(roadClosureItem)} limit={20} />
       <TideSection />
       <FdmaSection />
 

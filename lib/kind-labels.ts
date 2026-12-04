@@ -27,6 +27,7 @@ import type {
   OutlookValue,
   PowerOutageValue,
   QuakeAdvisoryValue,
+  RoadClosureValue,
   TelecomOutageValue,
   QuakeLgValue,
   RecordRainValue,
@@ -79,6 +80,7 @@ export const KIND_LABELS: Record<string, string> = {
   "marine-forecast": "海上予報",
   forecast: "天気予報",
   outlook: "見通し情報",
+  "road-closure": "道路規制情報",
 };
 
 // ==========================================
@@ -853,4 +855,84 @@ export function tideStandardLine(v: TideValue): string {
   if (v.standardLevel4Cm !== null) parts.push(`警報基準 ${v.standardLevel4Cm}cm`);
   if (v.standardLevel5Cm !== null) parts.push(`特別警報基準 ${v.standardLevel5Cm}cm`);
   return parts.join(" / ");
+}
+
+// ==========================================
+// 🛣️ Road closures (DESIGN #24)
+// ==========================================
+// 🎨 No bot embed canon exists for this kind yet (the bot does
+// not render it), so the colour is a bosai-local fixed value like
+// the DESIGN #18–#20 panels: a roadwork amber that stays distinct
+// from the neighbouring infrastructure kinds (power-outage brown
+// #795548, telecom dark cyan #00838f, FDMA dark brown #4e342e)
+// and from the tornado deep orange (#e64a19). A lifted closure
+// takes the same "finished" grey as a lifted evacuation order.
+export const ROAD_CLOSURE_COLOR = "#ff8f00";
+export const ROAD_CLOSURE_LIFTED_COLOR = "#78909c";
+
+// 🏷️ Cause categories (hub RoadClosureCategory, derived hub-side
+// from the source wording; the source wording itself is shown
+// alongside as 原因 whenever it differs from the category name).
+export function roadClosureCategoryLabel(category: string): string {
+  switch (category) {
+    case "accident":
+      return "事故";
+    case "debris":
+      return "落下物";
+    case "vehicle":
+      return "故障車";
+    case "emergency-work":
+      return "緊急工事";
+    case "weather-disaster":
+      return "気象・災害";
+    case "planned-work":
+      return "計画工事";
+    default:
+      return "その他";
+  }
+}
+
+// 🕐 "M/D HH:mm" for one closure timestamp (ISO 8601 with offset,
+// as the hub issues them), the raw string when unparsable, ""
+// when absent — the issuedMeta rule.
+function roadClosureTimeLabel(s: string | null): string {
+  if (!s) return "";
+  const d = parseJstTime(s) ?? new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  return fmtTime(d);
+}
+
+export function roadClosureItem(v: RoadClosureValue): AdvisoryItem {
+  const lifted = v.status === "lifted";
+  // 📌 The MLIT list titles embed the source list's own line
+  // breaks; collapse whitespace so the panel title reads as one
+  // line. The fallback rebuilds the lib's title shape.
+  const title = v.title.replace(/\s+/g, " ").trim() || `${v.roadName} ${v.section} 通行止（${v.causeText}）`;
+  const cause =
+    v.causeText && v.causeText !== roadClosureCategoryLabel(v.category)
+      ? `原因: ${v.causeText}（${roadClosureCategoryLabel(v.category)}）`
+      : `原因: ${roadClosureCategoryLabel(v.category)}`;
+  const started = roadClosureTimeLabel(v.startedAt);
+  const liftPlanned = roadClosureTimeLabel(v.liftPlannedAt);
+  const announced = roadClosureTimeLabel(v.announcedAt);
+  const lines: string[] = [];
+  if (v.note) lines.push(`備考: ${v.note}`);
+  return {
+    key: v.key,
+    color: lifted ? ROAD_CLOSURE_LIFTED_COLOR : ROAD_CLOSURE_COLOR,
+    title: lifted ? `${title}（解除）` : title,
+    meta: metaLine([
+      v.prefecture ? `都道府県: ${v.prefecture}` : null,
+      `区間: ${v.section}`,
+      v.direction ? `方向: ${v.direction}` : null,
+      cause,
+      started ? `規制開始: ${started}` : null,
+      liftPlanned ? `解除予定: ${liftPlanned}` : null,
+      announced ? `発表: ${announced}` : null,
+      v.lengthKm !== null && v.lengthKm > 0 ? `延長: ${v.lengthKm}km` : null,
+      v.winter ? "冬期通行規制" : null,
+      v.administrator ? `管理: ${v.administrator}` : null,
+    ]),
+    lines,
+  };
 }
