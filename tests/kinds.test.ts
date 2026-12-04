@@ -23,6 +23,7 @@ import {
   a2sQuakeAdvisoryToValue,
   a2sRecordRainToValue,
   a2sRiverToValue,
+  a2sRoadClosureToValue,
   a2sSedimentToValue,
   a2sTelecomOutageToValue,
   a2sTideToValue,
@@ -34,6 +35,7 @@ import {
   activeHeatAlerts,
   activeLightning,
   activePowerOutages,
+  activeRoadClosures,
   activeSediments,
   activeTelecomOutages,
   applyA2sEvent,
@@ -43,15 +45,18 @@ import {
   recentFdmaReports,
   recentForecasts,
   recentLiftedEvacuations,
+  recentLiftedRoadClosures,
   recentMarineForecasts,
   recentMarineWarnings,
   recentOutlooks,
   recentQuakeAdvisories,
   recentVolcanoes,
   recentWeatherInfos,
+  refreshA2sRoadClosureEvents,
   refreshA2sWaterEvents,
   resetA2sStore,
   riverAlerts,
+  roadClosureRecordCount,
   tideStations,
 } from "@/lib/a2s";
 import {
@@ -85,6 +90,8 @@ import {
   quakeAdvisoryItem,
   quakeLgSummary,
   rainfallTypeLabel,
+  roadClosureCategoryLabel,
+  roadClosureItem,
   telecomOutageAreaLine,
   telecomOutageItem,
   telecomOutageStatusLabel,
@@ -699,6 +706,40 @@ const fixtures: Record<string, Record<string, unknown>> = {
     ],
     updatedAt: "2026-12-03T05:43:49.745Z"
   },
+  // road-closure: real payload captured 2026-12-04 via /api/a2s/events?kind=road-closure
+  "road-closure": {
+    kind: "road-closure",
+    key: "road-closure:国土交通省:国道439号:三好市落合橋東",
+    provider: "mlit",
+    administrator: "国土交通省",
+    roadName: "国道439号",
+    routeCode: null,
+    direction: null,
+    section: "三好市落合橋東",
+    sectionStart: "三好市落合橋東",
+    sectionEnd: null,
+    category: "planned-work",
+    causeText: "道路工事",
+    status: "active",
+    startedAt: "2026-12-04T09:30:00+09:00",
+    liftPlannedAt: "2026-12-04T10:10:00+09:00",
+    announcedAt: null,
+    prefecture: "徳島県",
+    roadClass: "national",
+    winter: false,
+    lengthKm: 0,
+    note: null,
+    title: "国道439号\n 三好市落合橋東 \n通行止（道路工事）",
+    time: "2026-12-04T09:30:00+09:00",
+    sourceUrl: "https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/pcTukokiseiList_88_1.html",
+    id: "road-closure:mx877d0s-4vxy4e19c4",
+    source: "mlit-road",
+    sources: [
+      "mlit-road"
+    ],
+    receivedAt: "2026-12-03T23:40:57.345Z",
+    updatedAt: "2026-12-04T01:30:57.715Z"
+  },
 };
 
 // 📦 Real-payload variants for the parity kinds (category /
@@ -1235,10 +1276,44 @@ const parityFixtures: Record<string, Record<string, unknown>> = {
     ],
     updatedAt: "2026-12-03T05:43:49.745Z"
   },
+  // road-closure-rss: NEXCO東日本 RSS draft shape (aegis-lib-road-closure
+  // expected fixture) in the hub envelope — no prefecture, no start
+  // or planned-lift times, announcement time only.
+  "road-closure-rss": {
+    kind: "road-closure",
+    key: "road-closure:NEXCO東日本:道央自動車道:長万部IC～豊浦IC",
+    provider: "nexco-east-rss",
+    administrator: "NEXCO東日本",
+    roadName: "道央自動車道",
+    routeCode: "E5",
+    direction: "両方向",
+    section: "長万部IC～豊浦IC",
+    sectionStart: "長万部IC",
+    sectionEnd: "豊浦IC",
+    category: "emergency-work",
+    causeText: "緊急",
+    status: "active",
+    startedAt: null,
+    liftPlannedAt: null,
+    announcedAt: "2026-12-02T17:28:44+09:00",
+    prefecture: null,
+    roadClass: "expressway",
+    winter: false,
+    lengthKm: null,
+    note: null,
+    title: "【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ",
+    time: "2026-12-02T17:28:44+09:00",
+    sourceUrl: "https://www.e-nexco.co.jp/cms_assets/emergency/2026/12/02/261202_02_1.pdf",
+    source: "mlit-road",
+    sources: [
+      "mlit-road"
+    ],
+    updatedAt: "2026-12-03T05:45:59.811Z"
+  },
 };
 
 // ==========================================
-// 🚫 No silent discard: all 26 kinds survive validation + store
+// 🚫 No silent discard: all 27 kinds survive validation + store
 // ==========================================
 // 📌 The hub's EVENT_KINDS (aegis-alert-system src/types.ts) is
 // the single truth for the kind set; bosai's subscription list
@@ -1270,13 +1345,14 @@ const HUB_EVENT_KINDS = [
   "marine-forecast",
   "forecast",
   "outlook",
+  "road-closure",
 ];
 
 describe("no silent discard (stage 3 + coverage expansion)", () => {
   beforeEach(() => resetA2sStore());
 
-  it("covers exactly the hub's 26 kinds", () => {
-    expect(A2S_EVENT_KINDS).toHaveLength(26);
+  it("covers exactly the hub's 27 kinds", () => {
+    expect(A2S_EVENT_KINDS).toHaveLength(27);
     expect([...A2S_EVENT_KINDS]).toEqual(HUB_EVENT_KINDS);
     expect(Object.keys(fixtures).sort()).toEqual([...A2S_EVENT_KINDS].sort());
   });
@@ -1306,6 +1382,8 @@ describe("no silent discard (stage 3 + coverage expansion)", () => {
     expect(isA2sEvent({ kind: "marine-forecast", key: "x", title: "t", warnings: [] })).toBe(false); // reportDatetime missing
     expect(isA2sEvent({ kind: "forecast", key: "x", category: "daily" })).toBe(false); // title / reportDatetime missing
     expect(isA2sEvent({ kind: "outlook", key: "x", title: "t", reportDatetime: "2026-12-03T14:30:00+09:00" })).toBe(false); // category missing
+    expect(isA2sEvent({ kind: "road-closure", key: "x", roadName: "国道1号", section: "s", title: "t", time: "t" })).toBe(false); // status missing
+    expect(isA2sEvent({ kind: "road-closure", key: "x", roadName: "国道1号", section: "s", title: "t", time: "t", status: "scheduled" })).toBe(false); // unknown status
     expect(isA2sEvent({ kind: "unknown-kind", key: "x" })).toBe(false);
     expect(applyA2sEvent({ kind: "flood", key: "x" })).toBe("invalid");
   });
@@ -2137,5 +2215,170 @@ describe("parity expansion labels and items", () => {
     expect(fdmaFigure(null)).toBe("―");
     expect(fdmaFigure(0)).toBe("0");
     expect(fdmaFigure(1240)).toBe("1,240");
+  });
+});
+
+// ==========================================
+// 🛣️ Road closures (DESIGN #24)
+// ==========================================
+describe("road closures", () => {
+  beforeEach(() => resetA2sStore());
+
+  it("converts an MLIT closure keeping prefecture, period and cause", () => {
+    const v = a2sRoadClosureToValue(fixtures["road-closure"])!;
+    expect(v.provider).toBe("mlit");
+    expect(v.administrator).toBe("国土交通省");
+    expect(v.roadName).toBe("国道439号");
+    expect(v.prefecture).toBe("徳島県");
+    expect(v.category).toBe("planned-work");
+    expect(v.causeText).toBe("道路工事");
+    expect(v.status).toBe("active");
+    expect(v.startedAt).toBe("2026-12-04T09:30:00+09:00");
+    expect(v.liftPlannedAt).toBe("2026-12-04T10:10:00+09:00");
+    expect(v.announcedAt).toBeNull();
+    expect(v.lengthKm).toBe(0);
+    expect(v.updatedAt).toBe("2026-12-04T01:30:57.715Z");
+  });
+
+  it("converts an RSS closure with no prefecture and announcement time only", () => {
+    const v = a2sRoadClosureToValue(parityFixtures["road-closure-rss"])!;
+    expect(v.provider).toBe("nexco-east-rss");
+    expect(v.routeCode).toBe("E5");
+    expect(v.direction).toBe("両方向");
+    expect(v.prefecture).toBeNull();
+    expect(v.startedAt).toBeNull();
+    expect(v.liftPlannedAt).toBeNull();
+    expect(v.announcedAt).toBe("2026-12-02T17:28:44+09:00");
+    expect(v.sectionStart).toBe("長万部IC");
+    expect(v.sectionEnd).toBe("豊浦IC");
+  });
+
+  it("keeps the active set, moves a lift into the lifted set, and clears it on re-issue", () => {
+    expect(applyA2sEvent(fixtures["road-closure"])).toBe("applied");
+    expect(roadClosureRecordCount()).toBe(1);
+    expect(activeRoadClosures().map((v) => v.key)).toEqual([fixtures["road-closure"].key]);
+    expect(recentLiftedRoadClosures()).toHaveLength(0);
+
+    const lifted = { ...fixtures["road-closure"], status: "lifted", updatedAt: "2026-12-04T02:00:00.000Z" };
+    expect(applyA2sEvent(lifted)).toBe("applied");
+    expect(roadClosureRecordCount()).toBe(0);
+    expect(activeRoadClosures()).toHaveLength(0);
+    expect(recentLiftedRoadClosures().map((v) => v.key)).toEqual([fixtures["road-closure"].key]);
+
+    // A re-issued closure (same key, active again) clears the lift notice.
+    expect(applyA2sEvent(fixtures["road-closure"])).toBe("applied");
+    expect(roadClosureRecordCount()).toBe(1);
+    expect(recentLiftedRoadClosures()).toHaveLength(0);
+  });
+
+  it("orders the active list by prefecture, road name and section, prefecture-less last", () => {
+    applyA2sEvent(fixtures["road-closure"]);
+    applyA2sEvent(parityFixtures["road-closure-rss"]);
+    expect(activeRoadClosures().map((v) => v.roadName)).toEqual(["国道439号", "道央自動車道"]);
+  });
+
+  it("category labels cover every hub category", () => {
+    expect(roadClosureCategoryLabel("accident")).toBe("事故");
+    expect(roadClosureCategoryLabel("debris")).toBe("落下物");
+    expect(roadClosureCategoryLabel("vehicle")).toBe("故障車");
+    expect(roadClosureCategoryLabel("emergency-work")).toBe("緊急工事");
+    expect(roadClosureCategoryLabel("weather-disaster")).toBe("気象・災害");
+    expect(roadClosureCategoryLabel("planned-work")).toBe("計画工事");
+    expect(roadClosureCategoryLabel("other")).toBe("その他");
+    expect(roadClosureCategoryLabel("unknown")).toBe("その他");
+  });
+
+  it("item collapses the MLIT title line breaks and shows prefecture, section, cause and period", () => {
+    const item = roadClosureItem(a2sRoadClosureToValue(fixtures["road-closure"])!);
+    expect(item.title).toBe("国道439号 三好市落合橋東 通行止（道路工事）");
+    expect(item.color).toBe("#ff8f00");
+    expect(item.meta).toContain("都道府県: 徳島県");
+    expect(item.meta).toContain("区間: 三好市落合橋東");
+    expect(item.meta).toContain("原因: 道路工事（計画工事）");
+    expect(item.meta).toContain("規制開始: 12/4 09:30");
+    expect(item.meta).toContain("解除予定: 12/4 10:10");
+    expect(item.meta).toContain("管理: 国土交通省");
+    // lengthKm 0 carries no information and is not shown.
+    expect(item.meta).not.toContain("延長");
+  });
+
+  it("item marks a lifted closure with （解除） and the finished grey", () => {
+    const lifted = a2sRoadClosureToValue({ ...fixtures["road-closure"], status: "lifted" })!;
+    const item = roadClosureItem(lifted);
+    expect(item.title).toBe("国道439号 三好市落合橋東 通行止（道路工事）（解除）");
+    expect(item.color).toBe("#78909c");
+  });
+
+  it("RSS item shows direction and announcement time without a prefecture", () => {
+    const item = roadClosureItem(a2sRoadClosureToValue(parityFixtures["road-closure-rss"])!);
+    expect(item.title).toContain("道央自動車道");
+    expect(item.meta).toContain("区間: 長万部IC～豊浦IC");
+    expect(item.meta).toContain("方向: 両方向");
+    expect(item.meta).toContain("発表: 12/2 17:28");
+    expect(item.meta).not.toContain("都道府県");
+    expect(item.meta).not.toContain("規制開始");
+  });
+});
+
+// ==========================================
+// 🛣️ Road-closure REST snapshot seeding (DESIGN #24)
+// ==========================================
+describe("refreshA2sRoadClosureEvents", () => {
+  beforeEach(() => resetA2sStore());
+
+  function mockHub(events: unknown[]) {
+    const urls: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => {
+      urls.push(String(input));
+      return { ok: true, status: 200, json: async () => ({ events }) } as Response;
+    }) as typeof fetch;
+    return { urls, restore: () => (globalThis.fetch = original) };
+  }
+
+  it("seeds the full retained set on the first cycle, then asks for the recent window", async () => {
+    const { urls, restore } = mockHub([fixtures["road-closure"]]);
+    try {
+      expect(await refreshA2sRoadClosureEvents(parseA2sConfig("/api/a2s"))).toBe(true);
+      expect(urls[0]).toContain("kind=road-closure");
+      expect(urls[0]).toContain("limit=5000");
+      expect(roadClosureRecordCount()).toBe(1);
+
+      expect(await refreshA2sRoadClosureEvents(parseA2sConfig("/api/a2s"))).toBe(true);
+      expect(urls[1]).toContain("limit=1000");
+    } finally {
+      restore();
+    }
+  });
+
+  it("keeps the previous state and retries the seed when the fetch fails", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("down");
+    }) as typeof fetch;
+    try {
+      await expect(refreshA2sRoadClosureEvents(parseA2sConfig("/api/a2s"))).resolves.toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+    expect(roadClosureRecordCount()).toBe(0);
+    // Still unseeded: the next successful cycle asks for the full set.
+    const { urls, restore } = mockHub([fixtures["road-closure"]]);
+    try {
+      expect(await refreshA2sRoadClosureEvents(parseA2sConfig("/api/a2s"))).toBe(true);
+      expect(urls[0]).toContain("limit=5000");
+    } finally {
+      restore();
+    }
+  });
+
+  it("does nothing while A2S is disabled", async () => {
+    const { urls, restore } = mockHub([fixtures["road-closure"]]);
+    try {
+      expect(await refreshA2sRoadClosureEvents(parseA2sConfig(""))).toBe(false);
+      expect(urls).toHaveLength(0);
+    } finally {
+      restore();
+    }
   });
 });

@@ -669,6 +669,43 @@ export interface LightningValue {
   source: string;
 }
 
+// 🛣️ Road closures (MLIT 道路情報提供システム prefecture lists +
+// NEXCO東日本 announcement RSS; hub v0.15.0, DESIGN #24): a
+// snapshot kind like river / dam — the hub holds the active set
+// (~1,300 closures in normal times) and excludes it from the SSE
+// replay, so the current set is a REST concern (see
+// refreshA2sRoadClosureEvents). A closure that disappears from a
+// fetched scope is emitted once with status "lifted"
+// (distribution-only) and removed hub-side. RSS closures carry no
+// prefecture (the announcement titles do not name one reliably).
+export interface RoadClosureValue {
+  key: string;
+  provider: string;
+  administrator: string;
+  roadName: string;
+  routeCode: string | null;
+  direction: string | null;
+  section: string;
+  sectionStart: string | null;
+  sectionEnd: string | null;
+  category: string;
+  causeText: string;
+  status: "active" | "lifted" | string;
+  startedAt: string | null;
+  liftPlannedAt: string | null;
+  announcedAt: string | null;
+  prefecture: string | null;
+  roadClass: string | null;
+  winter: boolean;
+  lengthKm: number | null;
+  note: string | null;
+  title: string;
+  time: string;
+  updatedAt: string;
+  sourceUrl: string;
+  source: string;
+}
+
 // 🛰 Per-source poll state as reported by GET /v1/status.
 export interface A2sSourceState {
   lastPollAt?: string | null;
@@ -744,9 +781,10 @@ type Raw = Record<string, unknown>;
 // rejected here, and river / dam / evacuation were not subscribed).
 // The coverage expansion (DESIGN #18) added quake-advisory /
 // weather-info / power-outage on the same rule, DESIGN #19
-// added telecom-outage the same way, and DESIGN #20 the seven
+// added telecom-outage the same way, DESIGN #20 the seven
 // hub v0.12.0 kinds (tide / lightning / fdma-report /
-// marine-warning / marine-forecast / forecast / outlook).
+// marine-warning / marine-forecast / forecast / outlook), and
+// DESIGN #24 road-closure (hub v0.15.0).
 export const A2S_EVENT_KINDS = [
   "quake",
   "eew",
@@ -774,6 +812,7 @@ export const A2S_EVENT_KINDS = [
   "marine-forecast",
   "forecast",
   "outlook",
+  "road-closure",
 ] as const;
 
 // 🔍 Minimal shape check per event kind; anything missing a required field
@@ -917,6 +956,15 @@ export function isA2sEvent(v: unknown): v is A2sEvent {
   }
   if (ev.kind === "outlook") {
     return typeof ev.category === "string" && typeof ev.title === "string" && typeof ev.reportDatetime === "string";
+  }
+  if (ev.kind === "road-closure") {
+    return (
+      typeof ev.roadName === "string" &&
+      typeof ev.section === "string" &&
+      typeof ev.title === "string" &&
+      typeof ev.time === "string" &&
+      (ev.status === "active" || ev.status === "lifted")
+    );
   }
   return false;
 }
@@ -1863,6 +1911,41 @@ export function a2sLightningToValue(ev: unknown): LightningValue | null {
   };
 }
 
+// 🛣️ Convert an A2S road closure (one active closure, or the
+// one-shot "lifted" copy of one that just disappeared from the
+// source lists).
+export function a2sRoadClosureToValue(ev: unknown): RoadClosureValue | null {
+  if (!isA2sEvent(ev) || ev.kind !== "road-closure") return null;
+  const strOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  return {
+    key: ev.key,
+    provider: String(ev.provider ?? ""),
+    administrator: String(ev.administrator ?? ""),
+    roadName: String(ev.roadName ?? ""),
+    routeCode: strOrNull(ev.routeCode),
+    direction: strOrNull(ev.direction),
+    section: String(ev.section ?? ""),
+    sectionStart: strOrNull(ev.sectionStart),
+    sectionEnd: strOrNull(ev.sectionEnd),
+    category: String(ev.category ?? "other"),
+    causeText: String(ev.causeText ?? ""),
+    status: String(ev.status ?? "active"),
+    startedAt: strOrNull(ev.startedAt),
+    liftPlannedAt: strOrNull(ev.liftPlannedAt),
+    announcedAt: strOrNull(ev.announcedAt),
+    prefecture: strOrNull(ev.prefecture),
+    roadClass: strOrNull(ev.roadClass),
+    winter: Boolean(ev.winter),
+    lengthKm: numOrNull(ev.lengthKm),
+    note: strOrNull(ev.note),
+    title: String(ev.title ?? ""),
+    time: String(ev.time ?? ""),
+    updatedAt: typeof ev.updatedAt === "string" ? ev.updatedAt : "",
+    sourceUrl: String(ev.sourceUrl ?? ""),
+    source: "a2s",
+  };
+}
+
 // ==========================================
 // 🗃 Event store
 // ==========================================
@@ -1894,6 +1977,11 @@ const a2sMarineWarningValues = new Map<string, MarineWarningValue>();
 const a2sMarineForecastValues = new Map<string, MarineForecastValue>();
 const a2sForecastValues = new Map<string, ForecastValue>();
 const a2sOutlookValues = new Map<string, OutlookValue>();
+const a2sRoadClosureValues = new Map<string, RoadClosureValue>();
+// 🛣️ Closures lifted while the page was open (distribution-only
+// events); kept so the dashboard can show the lift briefly, the
+// way evacuation lifts are shown.
+const a2sRoadClosureLifted = new Map<string, RoadClosureValue>();
 // 🏃 Municipalities whose evacuation orders were lifted (distribution-
 // only events); kept so the dashboard can show the lift briefly, the
 // way the tsunami cancellation banner is shown.
@@ -2017,12 +2105,15 @@ export function resetA2sStore(): void {
   a2sMarineForecastValues.clear();
   a2sForecastValues.clear();
   a2sOutlookValues.clear();
+  a2sRoadClosureValues.clear();
+  a2sRoadClosureLifted.clear();
   a2sSeenUpdatedAt.clear();
   a2sEewValue = null;
   a2sTsunamiValue = null;
   a2sLastUpdatedAt = null;
   a2sLastOkAtMs = null;
   a2sWaterSeeded = false;
+  a2sRoadClosureSeeded = false;
 }
 
 // 🚨 The current EEW value (null when none).
@@ -2257,6 +2348,35 @@ export function recentOutlooks(limit = 10): OutlookValue[] {
     .slice(0, limit);
 }
 
+// 🔢 How many active road closures the store currently holds.
+// Compared against the hub's retained count
+// (status.counts["road-closure"]) this is the dashboard's
+// coverage measure for the closure snapshot (判断記録 #21 の
+// 河川と同じ考え方）.
+export function roadClosureRecordCount(): number {
+  return a2sRoadClosureValues.size;
+}
+
+// 🛣️ Currently active road closures, ordered for the list:
+// prefecture first (closures without one — the NEXCO RSS route —
+// last), then road name, then section.
+export function activeRoadClosures(): RoadClosureValue[] {
+  return [...a2sRoadClosureValues.values()].sort(
+    (a, b) =>
+      (a.prefecture === null ? 1 : 0) - (b.prefecture === null ? 1 : 0) ||
+      (String(a.prefecture ?? "") < String(b.prefecture ?? "") ? -1 : String(a.prefecture ?? "") > String(b.prefecture ?? "") ? 1 : 0) ||
+      (a.roadName < b.roadName ? -1 : a.roadName > b.roadName ? 1 : 0) ||
+      (a.section < b.section ? -1 : a.section > b.section ? 1 : 0)
+  );
+}
+
+// 🛣️ Closures lifted while the page was open, newest lift first
+// (the hub stamps the lift into updatedAt). The dashboard applies
+// its own display window on top of this.
+export function recentLiftedRoadClosures(): RoadClosureValue[] {
+  return [...a2sRoadClosureLifted.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+}
+
 // 📥 Apply one event to the store. Returns "applied" (state changed),
 // "duplicate" (key + updatedAt already seen) or "invalid" (bad shape).
 export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" {
@@ -2410,6 +2530,21 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
     if (!converted) return "invalid";
     a2sOutlookValues.set(ev.key, converted);
     capByTime(a2sOutlookValues, (v) => v.reportDatetime);
+  } else if (ev.kind === "road-closure") {
+    const converted = a2sRoadClosureToValue(ev);
+    if (!converted) return "invalid";
+    // 📌 Snapshot + lift semantics (evacuation と同じ作法）: the
+    // hub retains only "active"; a "lifted" event (distribution-
+    // only) removes the closure from the active set and is kept
+    // briefly as a lift notice. A re-appearing closure clears the
+    // notice again.
+    if (converted.status === "lifted") {
+      a2sRoadClosureValues.delete(ev.key);
+      a2sRoadClosureLifted.set(ev.key, converted);
+    } else {
+      a2sRoadClosureValues.set(ev.key, converted);
+      a2sRoadClosureLifted.delete(ev.key);
+    }
   } else {
     return "invalid";
   }
@@ -2417,11 +2552,14 @@ export function applyA2sEvent(ev: unknown): "applied" | "duplicate" | "invalid" 
   // 📌 River / dam / tide observations are snapshot reference data with
   // constantly advancing updatedAt values; letting them move the
   // REST `since=` cursor would shrink the gap-recovery window of
-  // the event kinds, so they never advance it.
+  // the event kinds, so they never advance it. Road closures are
+  // the same shape (a ~1,300-record snapshot re-stamped by the
+  // hub's 10-minute polls), so they never advance it either.
   if (
     ev.kind !== "river" &&
     ev.kind !== "dam" &&
     ev.kind !== "tide" &&
+    ev.kind !== "road-closure" &&
     updatedAt &&
     (a2sLastUpdatedAt === null || updatedAt > a2sLastUpdatedAt)
   ) {
@@ -2522,6 +2660,52 @@ export async function refreshA2sWaterEvents(config: A2sConfig = loadA2sConfig())
   if (ok) noteA2sOk();
   if (changed && a2sOnChange) a2sOnChange();
   return ok;
+}
+
+// 🛣️ First-load seed state for the road-closure snapshot. Until
+// the seed completes, refreshA2sRoadClosureEvents asks for the
+// hub's full retained set instead of the recent window (the
+// water kinds' rule, 判断記録 #21).
+let a2sRoadClosureSeeded = false;
+// 📥 Seed limit: the hub caps the kind at 2000, so this ask
+// returns the full retained active set (~1,300 in normal times).
+const ROAD_CLOSURE_SEED_LIMIT = 5000;
+// 📥 Per-cycle window once seeded: the most recently updated
+// records, which is where new and changed closures land. Lifts
+// never arrive here (the hub does not retain them); they are
+// SSE-only.
+const ROAD_CLOSURE_REFRESH_LIMIT = 1000;
+
+// 🛣️ Seed the road-closure snapshot. The hub excludes the kind
+// from the SSE replay (it is a ~1,300-record snapshot; only
+// state transitions broadcast), so the general refresh never
+// sees the current set. Fetch the kind explicitly, newest-
+// updated first; activeRoadClosures orders the display.
+// Failures keep the previous state and never throw.
+export async function refreshA2sRoadClosureEvents(config: A2sConfig = loadA2sConfig()): Promise<boolean> {
+  if (!config?.enabled) return false;
+  const seeding = !a2sRoadClosureSeeded;
+  const limit = seeding ? ROAD_CLOSURE_SEED_LIMIT : ROAD_CLOSURE_REFRESH_LIMIT;
+  try {
+    const data = (await fetchA2sJson(a2sEventsUrl(config, null, { kind: "road-closure", limit }), seeding ? 30_000 : 12_000)) as {
+      events?: unknown[];
+    } | null;
+    const events = Array.isArray(data?.events) ? data.events : [];
+    let changed = false;
+    // 📌 REST returns newest-first; apply in reverse so the newest
+    // state per closure settles last.
+    for (const ev of [...events].reverse()) {
+      if (applyA2sEvent(ev) === "applied") changed = true;
+    }
+    // 📌 A completed fetch marks the seed done; a failed one is
+    // retried on the next cycle instead of shrinking the window.
+    a2sRoadClosureSeeded = true;
+    noteA2sOk();
+    if (changed && a2sOnChange) a2sOnChange();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // 📋 Raw-record fetch size for the quake list / detail pages. The
