@@ -24,6 +24,7 @@ const NAV = [
   { href: "/tsunami-stations", label: "津波観測点" },
   { href: "/volcanoes", label: "火山" },
   { href: "/rivers", label: "河川" },
+  { href: "/forecast", label: "予報くらべ" },
   { href: "/stats", label: "統計" },
 ];
 

@@ -179,6 +179,38 @@ a {
   margin: 10px 0;
 }
 
+/* 🌦️ Forecast comparison table: horizontally scrollable on
+   narrow screens, with the city column pinned to the left. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.forecast-table {
+  min-width: 660px;
+}
+
+.forecast-table .region-row td {
+  background: var(--surface-2);
+  font-weight: bold;
+}
+
+.forecast-table tbody td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  white-space: nowrap;
+}
+
+.forecast-table .region-row td:first-child {
+  background: var(--surface-2);
+}
+
+.forecast-table .cell-sub {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* 🗺️ Canvases. */
 .map-canvas,
 .radar-canvas {
