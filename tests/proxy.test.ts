@@ -87,6 +87,9 @@ describe("master route", () => {
       params: Promise.resolve({ name: "forecast-compare" }),
     });
     expect(res.status).toBe(200);
+    // forecast-compare refreshes every 30 minutes at the hub, so unlike the
+    // static masters (see the stations case above) it gets the short cache.
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300, stale-while-revalidate=300");
     const [url] = upstream.mock.calls[0] as unknown as [string];
     expect(url).toBe("https://a2s.taildf0a89.ts.net/v1/master/forecast-compare");
 
