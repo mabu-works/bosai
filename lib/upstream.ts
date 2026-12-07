@@ -45,6 +45,12 @@ export function isMasterDataset(name: string): name is MasterDataset {
 // 🗃️ Master data changes rarely, so it gets a long shared cache.
 export const MASTER_CACHE_CONTROL = "public, s-maxage=3600, stale-while-revalidate=86400";
 
+// forecast-compare is the one exception: the hub refreshes it every
+// 30 minutes, so it gets a short cache aligned with the hub's own
+// Cache-Control for this dataset. The long master cache above would
+// let the /forecast page show a snapshot about an hour old.
+export const FORECAST_COMPARE_CACHE_CONTROL = "public, max-age=300, s-maxage=300, stale-while-revalidate=300";
+
 // 🔑 Read the token from the environment (null when unset or empty).
 export function getToken(env: Record<string, string | undefined> = process.env): string | null {
   const t = env?.A2S_TOKEN;
