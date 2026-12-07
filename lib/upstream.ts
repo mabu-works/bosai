@@ -8,7 +8,10 @@ export const UPSTREAM_BASE = "https://a2s.taildf0a89.ts.net";
 
 // 📋 Master-data datasets the proxy will relay (from the sets in the
 // A.A.S contract for /v1/master/<name>). Anything else is refused locally.
-// 📌 The hub serves 17 datasets; eight are deliberately NOT relayed
+// 📌 `forecast-compare` (調査項目 B-3, DESIGN #27) is the runtime
+// reference data behind the /forecast page, relayed on the same
+// terms as the static master datasets below.
+// 📌 Eight datasets are deliberately NOT relayed
 // (family unification stage 3, DESIGN #16): municipalities,
 // primary-areas, municipality-polygons, prefectures, world-countries,
 // world-regions, taiwan-admin and aegis-boundaries exist to feed map
@@ -30,6 +33,7 @@ export const MASTER_DATASETS = [
   "volcanoes",
   "rivers",
   "amedas",
+  "forecast-compare",
 ] as const;
 
 export type MasterDataset = (typeof MASTER_DATASETS)[number];

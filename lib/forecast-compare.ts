@@ -28,7 +28,21 @@
      lib/weather.ts rightly never reads). ecmwf_ifs025 is the
      ECMWF model that returns data (ecmwf_ifs04 returns nulls).
      Requests are chunked and sent sequentially: the free tier
-     rate-limits bursts (HTTP 429 was observed when hammering). */
+     rate-limits bursts (HTTP 429 was observed when hammering).
+     Hub-first (調査項目 B-3): the hub (A.A.S) now fetches the
+     same sources on a 30-minute cycle and serves the comparison
+     as the master dataset `forecast-compare`
+     (GET /v1/master/forecast-compare, version 1). This page
+     reads that snapshot first through the same-origin proxy
+     (/api/a2s/master/forecast-compare — the token stays
+     server-side, as with the other master datasets) and only
+     falls back to the direct fetching above when the hub
+     snapshot is unreachable, an HTTP error (including 503
+     master_unavailable), malformed, or has no source ready yet.
+     A partially-ready snapshot is used as-is: a source the hub
+     has never fetched successfully arrives with ready:false and
+     null values and renders as that source's failure, exactly
+     like a direct-fetch failure. */
 
 import { fetchJson, FORECAST_URL, numOrNull } from "./core";
 
@@ -301,6 +315,155 @@ export function parseModelCompareResponse(json: unknown, model: CompareModelId, 
 }
 
 // ==========================================
+// 🏛️ Hub snapshot (A.A.S master dataset `forecast-compare`)
+// ==========================================
+/** 🌐 The hub snapshot, read through the same-origin master proxy
+ * (the proxy attaches the token server-side; see lib/upstream.ts). */
+export const FORECAST_COMPARE_MASTER_URL = "/api/a2s/master/forecast-compare";
+
+type SourceKey = "jma" | CompareModelId;
+const SOURCE_KEYS: readonly SourceKey[] = ["jma", ...COMPARE_MODEL_IDS];
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isNumOrNull(v: unknown): v is number | null {
+  return v === null || (typeof v === "number" && Number.isFinite(v));
+}
+
+function parseHubJmaDay(v: unknown): JmaCompareDay | null {
+  if (!isRecord(v)) return null;
+  if (!(typeof v.weather === "string" || v.weather === null)) return null;
+  if (!isNumOrNull(v.popMax) || !isNumOrNull(v.tMin) || !isNumOrNull(v.tMax)) return null;
+  return { weather: v.weather, popMax: v.popMax, tMin: v.tMin, tMax: v.tMax };
+}
+
+function parseHubModelDay(v: unknown): ModelCompareDay | null {
+  if (!isRecord(v)) return null;
+  if (!isNumOrNull(v.code) || !isNumOrNull(v.tMin) || !isNumOrNull(v.tMax) || !isNumOrNull(v.popMax)) return null;
+  return { code: v.code, tMin: v.tMin, tMax: v.tMax, popMax: v.popMax };
+}
+
+function parseHubDayPair<T>(v: unknown, parseDay: (d: unknown) => T | null): DayPair<T> | null {
+  if (!Array.isArray(v) || v.length !== 2) return null;
+  const first = parseDay(v[0]);
+  const second = parseDay(v[1]);
+  if (first === null || second === null) return null;
+  return [first, second];
+}
+
+/** 🏛️ Map one hub snapshot (version 1) into the CompareData the
+ * page consumes. The hub's per-source arrays are already
+ * bosai-shaped (47 entries in capital-table order), so the mapping
+ * is a validating copy: every day is rebuilt from its known fields
+ * only, and `jma_seamless` keeps its unpublished probability as
+ * null. `fetchedAt` is the hub's own fetch time (the newest source
+ * success), NOT the time this page read it — the page's 取得時刻
+ * must show when the data was actually fetched. Returns null for
+ * anything malformed (wrong version, wrong lengths, a day that is
+ * neither null nor a well-formed pair, a non-numeric fetchedAt)
+ * and for a snapshot in which no source is ready yet; the caller
+ * treats null as "fall back to direct fetching". A partially-ready
+ * snapshot is NOT malformed: its not-ready sources keep null rows
+ * and sourceOk false, like a direct-fetch failure. */
+export function parseForecastCompareSnapshot(json: unknown): CompareData | null {
+  if (!isRecord(json)) return null;
+  if (json.version !== 1) return null;
+  if (typeof json.fetchedAt !== "number" || !Number.isFinite(json.fetchedAt)) return null;
+  if (!(typeof json.jmaReportDatetime === "string" || json.jmaReportDatetime === null)) return null;
+
+  // 🚦 Readiness: the contract carries it twice (sources.<id>.ready
+  // and the bosai-compatible sourceOk flags); either may be the
+  // one present, but a present flag must be a boolean, and at
+  // least one source must be ready for the snapshot to be usable.
+  const sources = isRecord(json.sources) ? json.sources : null;
+  const sourceOkRaw = isRecord(json.sourceOk) ? json.sourceOk : null;
+  if (!sources && !sourceOkRaw) return null;
+  const sourceOk = {} as CompareData["sourceOk"];
+  let anyReady = false;
+  for (const key of SOURCE_KEYS) {
+    let ready: boolean | null = null;
+    if (sourceOkRaw) {
+      if (typeof sourceOkRaw[key] !== "boolean") return null;
+      ready = sourceOkRaw[key] as boolean;
+    }
+    const status = sources?.[key];
+    if (status !== undefined) {
+      if (!isRecord(status) || typeof status.ready !== "boolean") return null;
+      if (ready !== null && ready !== status.ready) return null;
+      ready = status.ready;
+    }
+    if (ready === null) return null;
+    sourceOk[key] = ready;
+    if (ready) anyReady = true;
+  }
+  if (!anyReady) return null;
+
+  // 📍 The capital table rides along in capital-table order; a
+  // snapshot whose table does not match this page's own list is
+  // not the dataset the contract promises.
+  if (!Array.isArray(json.capitals) || json.capitals.length !== FORECAST_CAPITALS.length) return null;
+  for (let i = 0; i < FORECAST_CAPITALS.length; i++) {
+    const cap = json.capitals[i];
+    if (!isRecord(cap) || cap.city !== FORECAST_CAPITALS[i].city || cap.office !== FORECAST_CAPITALS[i].office) {
+      return null;
+    }
+  }
+
+  if (!Array.isArray(json.jma) || json.jma.length !== FORECAST_CAPITALS.length) return null;
+  const jma: CompareData["jma"] = [];
+  for (const entry of json.jma) {
+    if (entry === null) {
+      jma.push(null);
+      continue;
+    }
+    const days = parseHubDayPair(entry, parseHubJmaDay);
+    if (days === null) return null;
+    jma.push(days);
+  }
+
+  if (!isRecord(json.models)) return null;
+  const models = {} as CompareData["models"];
+  for (const model of COMPARE_MODEL_IDS) {
+    const rows = json.models[model];
+    if (!Array.isArray(rows) || rows.length !== FORECAST_CAPITALS.length) return null;
+    const parsed: (DayPair<ModelCompareDay> | null)[] = [];
+    for (const entry of rows) {
+      if (entry === null) {
+        parsed.push(null);
+        continue;
+      }
+      const days = parseHubDayPair(entry, parseHubModelDay);
+      if (days === null) return null;
+      parsed.push(days);
+    }
+    models[model] = parsed;
+  }
+
+  return {
+    fetchedAt: json.fetchedAt,
+    jmaReportDatetime: json.jmaReportDatetime,
+    jma,
+    models,
+    sourceOk,
+  };
+}
+
+/** 🏛️ Fetch the hub snapshot through the master proxy. Never
+ * rejects: an unreachable hub, any HTTP error (the hub answers
+ * 503 master_unavailable while no source has ever succeeded) and
+ * a malformed or not-ready payload all come back as null. */
+export async function fetchHubCompareData(): Promise<CompareData | null> {
+  try {
+    const json = await fetchJson(FORECAST_COMPARE_MASTER_URL, 15_000);
+    return parseForecastCompareSnapshot(json);
+  } catch {
+    return null;
+  }
+}
+
+// ==========================================
 // 🔄 Fetching (per source, never rejecting)
 // ==========================================
 const CHUNK_SIZE = 12;
@@ -380,13 +543,23 @@ export async function fetchModelInto(data: CompareData, model: CompareModelId): 
   data.sourceOk[model] = anyOk;
 }
 
-/** 🔄 Fetch all sources independently; the returned promise
- * resolves once every source has settled (successfully or not).
- * `onUpdate` fires after each source lands (with the source key)
- * so the page can render progressively. Never rejects. */
+/** 🔄 Fetch the comparison, hub-first: a usable hub snapshot is
+ * returned as-is (its own fetchedAt intact, one `onUpdate` per
+ * source so the page's landed state matches a direct fetch).
+ * Anything else — hub unreachable, HTTP error, malformed or
+ * not-ready snapshot — falls back to fetching all sources
+ * directly and independently; that promise resolves once every
+ * source has settled (successfully or not) and `onUpdate` fires
+ * after each source lands (with the source key) so the page can
+ * render progressively. Never rejects. */
 export async function fetchCompareData(
   onUpdate?: (data: CompareData, source: "jma" | CompareModelId) => void
 ): Promise<CompareData> {
+  const hub = await fetchHubCompareData();
+  if (hub) {
+    for (const key of SOURCE_KEYS) onUpdate?.({ ...hub }, key);
+    return hub;
+  }
   const data = emptyCompareData(Date.now());
   const jobs: Promise<void>[] = [
     fetchJmaInto(data).then(() => onUpdate?.({ ...data }, "jma")),

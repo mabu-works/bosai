@@ -28,11 +28,12 @@ afterEach(() => {
 });
 
 describe("master dataset allowlist", () => {
-  it("contains exactly the nine contract datasets", () => {
+  it("contains exactly the ten contract datasets", () => {
     expect([...MASTER_DATASETS].sort()).toEqual(
-      ["amedas", "coastline", "eew-polygons", "rivers", "station-prefs", "stations", "tsunami-stations", "tsunami-zones", "volcanoes"].sort()
+      ["amedas", "coastline", "eew-polygons", "forecast-compare", "rivers", "station-prefs", "stations", "tsunami-stations", "tsunami-zones", "volcanoes"].sort()
     );
     expect(isMasterDataset("stations")).toBe(true);
+    expect(isMasterDataset("forecast-compare")).toBe(true);
     expect(isMasterDataset("secrets")).toBe(false);
     expect(isMasterDataset("")).toBe(false);
   });
@@ -79,6 +80,22 @@ describe("master route", () => {
     const body = await res.text();
     expect(body).toBe('{"stations":[]}');
     expect(body).not.toContain(TEST_TOKEN);
+  });
+  it("relays forecast-compare (the /forecast hub snapshot) and passes a 503 master_unavailable through", async () => {
+    const upstream = stubUpstream('{"version":1,"capitals":[]}');
+    const res = await masterGET(new Request("http://localhost/api/a2s/master/forecast-compare"), {
+      params: Promise.resolve({ name: "forecast-compare" }),
+    });
+    expect(res.status).toBe(200);
+    const [url] = upstream.mock.calls[0] as unknown as [string];
+    expect(url).toBe("https://a2s.taildf0a89.ts.net/v1/master/forecast-compare");
+
+    stubUpstream('{"error":"master_unavailable","dataset":"forecast-compare"}', 503);
+    const unavailable = await masterGET(new Request("http://localhost/api/a2s/master/forecast-compare"), {
+      params: Promise.resolve({ name: "forecast-compare" }),
+    });
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ error: "master_unavailable", dataset: "forecast-compare" });
   });
 });
 
