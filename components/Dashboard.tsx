@@ -3,10 +3,15 @@
 /* bosai — top-page dashboard.
    Live data comes from the A.A.S client store (lib/a2s.ts): an SSE
    stream plus a 30-second REST recovery pass. The page composes the EEW
-   and tsunami banners, the latest quake with its report/marker maps,
+   and tsunami banners, the latest quake with its report map,
    saved places with their measured/forecast intensities, the weather
    and radar cards for one selected point, active warnings and typhoons,
-   and the A.A.S status line. */
+   and the A.A.S status line.
+   📋 Top-page simplification (DESIGN #28): the top page is a calm
+   overview — alert-grade sections render in full, bulk sections lead
+   with a summary of the newest 10 (5 for the telegram kinds), and
+   detail lives on the subpages (the quake marker map is on /quake,
+   next to the report map and the full intensity tables). */
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -124,7 +129,7 @@ import {
   warningsAreStale,
 } from "@/lib/core";
 import { loadAndResolveQuakePoints } from "@/lib/map-data";
-import { buildEewFillCanvas, buildIntensityMarkerCanvas, buildIntensityReportCanvas, buildTsunamiCoastCanvas } from "@/lib/map-render";
+import { buildEewFillCanvas, buildIntensityReportCanvas, buildTsunamiCoastCanvas } from "@/lib/map-render";
 import {
   buildGeocodingUrl,
   eewLocalForecasts,
@@ -359,7 +364,7 @@ function FdmaSection() {
 // the full count stated — the bound is a summary-first cap with
 // a client-side expand since DESIGN #22. Levels are cm on each
 // station's datum.
-const TIDE_TABLE_LIMIT = 30;
+const TIDE_TABLE_LIMIT = 10;
 function TideSection() {
   const [expanded, setExpanded] = useState(false);
   const stations = tideStations();
@@ -425,7 +430,7 @@ function TideSection() {
           <>
             {" "}
             <button type="button" onClick={() => setExpanded((e) => !e)}>
-              {expanded ? "上位30地点のみ表示" : "すべて表示"}
+              {expanded ? `上位${TIDE_TABLE_LIMIT}地点のみ表示` : "すべて表示"}
             </button>
           </>
         ) : null}
@@ -963,13 +968,9 @@ export default function Dashboard() {
                 return buildIntensityReportCanvas(points, latest, { places });
               }}
             />
-            <CanvasSlot
-              key={`marker-${latest.id}-${latest.points.length}`}
-              build={async () => {
-                const { points } = await loadAndResolveQuakePoints(latest);
-                return buildIntensityMarkerCanvas(points, latest, { places });
-              }}
-            />
+            {/* 📋 The marker map is not repeated here (DESIGN #28):
+                the detail page shows it next to this report map
+                and the full intensity tables. */}
             <p>
               <Link href={`/quake?id=${encodeURIComponent(latest.id)}`}>この地震の詳細</Link> ／ <Link href="/quakes">地震一覧</Link>
             </p>
@@ -1159,8 +1160,8 @@ export default function Dashboard() {
         </section>
       ) : null}
 
-      <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} limit={20} />
-      <AdvisorySection title="通信障害情報" items={telecomOutages.map(telecomOutageItem)} limit={20} />
+      <AdvisorySection title="停電情報" items={powerOutages.map(powerOutageItem)} limit={10} />
+      <AdvisorySection title="通信障害情報" items={telecomOutages.map(telecomOutageItem)} limit={10} />
       <AdvisorySection title="地震関連の臨時・解説情報" items={quakeAdvisories.map(quakeAdvisoryItem)} />
       <AdvisorySection title="指定河川洪水予報" items={floods.map(floodAdvisoryItem)} />
       <AdvisorySection title="土砂災害警戒情報" items={sedimentItems} />
@@ -1192,11 +1193,11 @@ export default function Dashboard() {
         limit={5}
         updatedAt={marineForecasts[0]?.reportDatetime ?? null}
       />
-      <AdvisorySection title="雷活動度" items={lightning.map(lightningItem)} limit={20} />
+      <AdvisorySection title="雷活動度" items={lightning.map(lightningItem)} limit={10} />
       <AdvisorySection title="火山情報" items={volcanoes.map(volcanoAdvisoryItem)} />
       <AdvisorySection title="熱中症警戒アラート" items={heatAlerts.map(heatAdvisoryItem)} />
       <AdvisorySection title="河川の状態（氾濫注意水位超過）" items={rivers.map(riverAdvisoryItem)} />
-      <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} limit={20} />
+      <AdvisorySection title="ダム放流" items={dams.map(damAdvisoryItem)} limit={10} />
       {riverPartial ? (
         <p className="muted">
           河川データは取得途中です（{riverApplied.toLocaleString("ja-JP")} / {riverTotal.toLocaleString("ja-JP")}{" "}
@@ -1206,7 +1207,7 @@ export default function Dashboard() {
       <AdvisorySection
         title="道路規制情報"
         items={roadClosures.map(roadClosureItem)}
-        limit={20}
+        limit={10}
         updatedAt={roadClosureNewest}
       />
       {roadClosurePartial ? (
@@ -1215,7 +1216,7 @@ export default function Dashboard() {
           {roadClosureTotal.toLocaleString("ja-JP")} 件）。まだ表示されていない規制がある場合があります。
         </p>
       ) : null}
-      <AdvisorySection title="道路規制情報（解除）" items={liftedRoadClosures.map(roadClosureItem)} limit={20} />
+      <AdvisorySection title="道路規制情報（解除）" items={liftedRoadClosures.map(roadClosureItem)} limit={10} />
       <TideSection />
       <FdmaSection />
 
