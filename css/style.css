@@ -1,0 +1,477 @@
+/* bosai — global styles.
+   Layered as: 1) design tokens, 2) base, 3) layout, 4) components,
+   5) per-page rules (body.page-*). Dark is the design default
+   (themeColor #0b1220); [data-theme="light"] is the toggle variant.
+   Both themes keep body text and muted text at 4.5:1 or better
+   against their surfaces. */
+
+/* 1) Design tokens. */
+:root {
+  --bg: #0b1220;
+  --surface: #131e33;
+  --surface-2: #1a2947;
+  --text: #eceff1;
+  --muted: #a8bfca;
+  --border: #263859;
+  --accent: #4fc3f7;
+  --danger: #ff8a80;
+  --banner-eew-bg: #4a1010;
+  --banner-tsunami-bg: #31134a;
+  --banner-tsunami-border: #ce93d8;
+  --radius: 10px;
+  --space: 16px;
+  --layout-width: 1080px;
+}
+
+:root[data-theme="light"] {
+  --bg: #f2f5f7;
+  --surface: #ffffff;
+  --surface-2: #e8eef3;
+  --text: #14202e;
+  --muted: #45596a;
+  --border: #b9c9d6;
+  --accent: #01579b;
+  --danger: #b71c1c;
+  --banner-eew-bg: #fdecea;
+  --banner-tsunami-bg: #f3e5f5;
+  --banner-tsunami-border: #8e24aa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", sans-serif;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--accent);
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.site-title {
+  font-size: 22px;
+  font-weight: bold;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.site-nav a {
+  color: var(--text);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.site-nav a:hover {
+  color: var(--accent);
+}
+
+.site-main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.site-footer {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.card h2 {
+  margin-top: 0;
+  font-size: 19px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* 🚨 Banners. The [hidden] guard keeps a hidden banner from ever
+   rendering (defence in depth alongside conditional rendering). */
+.banner {
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+}
+
+.banner[hidden] {
+  display: none;
+}
+
+.banner-eew {
+  background: var(--banner-eew-bg);
+  border-color: var(--danger);
+}
+
+.banner-tsunami {
+  background: var(--banner-tsunami-bg);
+  border-color: var(--banner-tsunami-border);
+}
+
+.banner-cancel {
+  background: var(--surface-2);
+}
+
+.banner-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+}
+
+/* 📳 Intensity badges. */
+.scale-badge {
+  display: inline-block;
+  border-radius: 6px;
+  font-weight: bold;
+  text-align: center;
+  padding: 1px 8px;
+}
+
+.scale-badge-sm {
+  font-size: 12px;
+  min-width: 26px;
+}
+
+.scale-badge-md {
+  font-size: 15px;
+  min-width: 34px;
+}
+
+.scale-badge-lg {
+  font-size: 22px;
+  min-width: 48px;
+  padding: 3px 12px;
+}
+
+/* 📋 Tables. */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+.data-table th,
+.data-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.data-table th {
+  color: var(--muted);
+  font-weight: bold;
+}
+
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+/* 🌦️ Forecast comparison table: horizontally scrollable on
+   narrow screens, with the city column pinned to the left. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.forecast-table {
+  min-width: 660px;
+}
+
+.forecast-table .region-row td {
+  background: var(--surface-2);
+  font-weight: bold;
+}
+
+.forecast-table tbody td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  white-space: nowrap;
+}
+
+.forecast-table .region-row td:first-child {
+  background: var(--surface-2);
+}
+
+.forecast-table .cell-sub {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 🗺️ Canvases. */
+.map-canvas,
+.radar-canvas {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+/* 📍 Places. */
+.place-list {
+  list-style: none;
+  padding: 0;
+}
+
+.place-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.place-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.place-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.place-forecasts {
+  list-style: none;
+  padding: 0;
+}
+
+input[type="text"],
+input[type="search"] {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 10px;
+  font-size: 14px;
+}
+
+button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #0b1220;
+}
+
+/* 🌦️ Weather. */
+.weather-current {
+  font-size: 18px;
+}
+
+.weather-emoji {
+  font-size: 26px;
+  margin-right: 6px;
+}
+
+.weather-hours {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 0;
+}
+
+.weather-hour {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 52px;
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 6px 4px;
+  font-size: 13px;
+}
+
+/* 🌋 Quake lists. */
+.quake-summary {
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.quake-list {
+  list-style: none;
+  padding: 0;
+}
+
+.quake-list li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.quake-list a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.warning-items {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.warning-items li {
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 13px;
+}
+
+.status-line,
+.credit {
+  font-size: 13px;
+}
+
+/* 📋 Advisory kinds (stage 3): one block per event inside the
+   kind's card, with a severity colour chip in the bot's canon
+   colour (lib/kind-labels.ts). */
+.advisory-block {
+  border-top: 1px solid var(--border);
+  padding: 10px 0 4px;
+}
+
+.advisory-block:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.advisory-block h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kind-chip {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+}
+
+/* 🏃 Non-official evacuation data (fallback route) is marked as
+   such, in the bot's wording, so it never reads as an official
+   order. */
+.evac-unofficial {
+  color: var(--danger);
+  font-weight: bold;
+}
+
+/* 🗂️ 種別詳細ページの前後移動と、種別一覧リスト（DESIGN #27） */
+.kind-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 24px 0 8px;
+}
+.kind-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+/* 5) Header extras, skip link and per-page rules. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 8px 14px;
+  z-index: 10;
+}
+.skip-link:focus {
+  left: 8px;
+  top: 8px;
+}
+.theme-toggle {
+  margin-left: auto;
+}
+.page-home .status-line {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.page-kind .kind-nav {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.page-quakes .quake-list li,
+.page-quake .quake-list li {
+  padding: 8px 0;
+}
+.page-forecast .forecast-table td:first-child {
+  font-weight: bold;
+}
+.page-about h2,
+.page-sources h2 {
+  border-left: 4px solid var(--accent);
+  padding-left: 10px;
+}
+.page-stations .data-table td,
+.page-amedas .data-table td,
+.page-rivers .data-table td {
+  white-space: nowrap;
+}

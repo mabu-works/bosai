@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>データ出典 | bosai</title>
+    <meta name="description" content="bosai が表示する防災情報の出典一覧" />
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body class="page-sources">
+    <a class="skip-link" href="#main">本文へスキップ</a>
+    <header class="site-header">
+      <a href="/" class="site-title">bosai</a>
+      <nav class="site-nav" aria-label="サイト内メニュー">
+        <a href="/">トップ</a>
+        <a href="/quakes">地震一覧</a>
+        <a href="/stations">震度観測点</a>
+        <a href="/amedas">AMeDAS</a>
+        <a href="/tsunami-stations">津波観測点</a>
+        <a href="/volcanoes">火山</a>
+        <a href="/rivers">河川</a>
+        <a href="/forecast">予報くらべ</a>
+        <a href="/stats">統計</a>
+        <a href="/about">このサイトについて</a>
+        <a href="/sources">出典</a>
+      </nav>
+      <button type="button" class="theme-toggle" aria-label="テーマ切り替え">ライト</button>
+    </header>
+    <main class="site-main" id="main">
+      <div>
+        <h1>データ出典</h1>
+        <p>
+          気象庁・P2P地震情報｜A.A.S 編集電文 ／ 地図: 国土地理院 ／ EEW区域ポリゴン: NII
+          気象庁防災情報XMLフォーマット・データセット（CC BY 4.0）／ 津波海岸線: Natural Earth ／ 天気予報: Open-Meteo
+        </p>
+        <h2>イベントごとの出典</h2>
+        <p>
+          出典は各イベントの詳細に表示しています（気象庁・P2P地震情報／各国機関）｜A.A.S
+          編集電文。国外地震では、寄与した各国機関（台湾中央気象署（CWA）／アメリカ地質調査所（USGS）／EMSC-CSEM／インドネシア気象気候地球物理庁（BMKG））をイベントごとに表示します。
+        </p>
+        <h2>ページごとの出典</h2>
+        <ul>
+          <li>AMeDAS: 出典: 気象庁 アメダス</li>
+          <li>統計: 出典: P2P地震情報 履歴API</li>
+          <li>天気予報くらべ: 出典: 気象庁（府県天気予報）/ Open-Meteo（ECMWF・GFS・気象庁モデル）</li>
+          <li>地図: 国土地理院 / 天気予報: Open-Meteo（全ページのフッター表記）</li>
+        </ul>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <p>出典は各イベントの詳細に表示しています（気象庁・P2P地震情報／各国機関）｜A.A.S 編集電文</p>
+      <p>地図: 国土地理院 / 天気予報: Open-Meteo</p>
+      <p><a href="/about">このサイトについて</a> ／ <a href="/sources">データ出典</a></p>
+    </footer>
+    <script type="module" src="/js/common.js"></script>
+  </body>
+</html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>このサイトについて | bosai</title>
+    <meta name="description" content="bosai（防災情報サイト）の概要とデータの流れ" />
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body class="page-about">
+    <a class="skip-link" href="#main">本文へスキップ</a>
+    <header class="site-header">
+      <a href="/" class="site-title">bosai</a>
+      <nav class="site-nav" aria-label="サイト内メニュー">
+        <a href="/">トップ</a>
+        <a href="/quakes">地震一覧</a>
+        <a href="/stations">震度観測点</a>
+        <a href="/amedas">AMeDAS</a>
+        <a href="/tsunami-stations">津波観測点</a>
+        <a href="/volcanoes">火山</a>
+        <a href="/rivers">河川</a>
+        <a href="/forecast">予報くらべ</a>
+        <a href="/stats">統計</a>
+        <a href="/about">このサイトについて</a>
+        <a href="/sources">出典</a>
+      </nav>
+      <button type="button" class="theme-toggle" aria-label="テーマ切り替え">ライト</button>
+    </header>
+    <main class="site-main" id="main">
+      <div>
+        <h1>このサイトについて</h1>
+        <p>
+          bosai は、地震・津波・緊急地震速報（EEW）・気象警報・台風・避難情報など、A.A.S
+          が保持する全27種別と天気をまとめて表示する防災情報Webアプリです。データは A.A.S（Aegis Alert
+          Service）から取得し、ブラウザは同一オリジンのプロキシ（<code>/api/a2s/*</code>
+          ）経由でのみ A.A.S
+          と通信します（アクセストークンはサーバー側の環境変数にのみ存在し、クライアントコードには含まれません）。
+        </p>
+        <h2>データの流れ</h2>
+        <p>
+          ブラウザ → 同一オリジン <code>/api/a2s/*</code>（Vercel Functions がサーバー側環境変数のトークンを付与）→
+          A.A.S 公開API。イベントは
+          SSE（<code>/api/a2s/stream</code>、関数上限60秒＋再接続時のリプレイで復旧）と30秒ごとのREST回復取得で維持します。地図タイルは国土地理院、雨雲は気象庁ナウキャスト、天気は
+          Open-Meteo からブラウザが直接取得します。
+        </p>
+        <h2>種別ごとの詳細ページ</h2>
+        <p>ダッシュボードに表示する全27種別には、それぞれ詳細ページがあります。</p>
+        <ul class="kind-index" id="kind-index"></ul>
+        <h2>その他のページ</h2>
+        <ul>
+          <li><a href="/quakes">地震一覧</a>: 過去72時間の地震（A.A.Sの保持期間）</li>
+          <li>
+            <a href="/stations">震度観測点</a> / <a href="/tsunami-stations">津波観測点</a> /
+            <a href="/volcanoes">火山</a> / <a href="/rivers">河川</a>: マスターデータ参照
+          </li>
+          <li><a href="/amedas">AMeDAS</a>: 最新観測（気象庁データを直接取得）</li>
+          <li>
+            <a href="/forecast">天気予報くらべ</a>:
+            47都道府県庁所在地の予報を、気象庁の公式予報と3つの数値予報モデル（ECMWF・GFS・気象庁モデル）で突き合わせる比較表
+          </li>
+          <li>
+            <a href="/stats">統計</a>:
+            P2P地震情報の履歴APIから過去7／30／90日の震度別・都道府県別・日別件数を集計（このページのみ A.A.S
+            を経由しません）
+          </li>
+          <li><a href="/sources">データ出典</a>: 情報源の一覧</li>
+        </ul>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <p>出典は各イベントの詳細に表示しています（気象庁・P2P地震情報／各国機関）｜A.A.S 編集電文</p>
+      <p>地図: 国土地理院 / 天気予報: Open-Meteo</p>
+      <p><a href="/about">このサイトについて</a> ／ <a href="/sources">データ出典</a></p>
+    </footer>
+    <script type="module" src="/js/common.js"></script>
+    <script type="module">
+      import { KIND_PAGES, kindPageHref } from "/js/lib/kind-pages.js";
+      const ul = document.getElementById("kind-index");
+      for (const p of KIND_PAGES) {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = kindPageHref(p);
+        a.textContent = p.label;
+        li.appendChild(a);
+        ul.appendChild(li);
+      }
+    </script>
+  </body>
+</html>

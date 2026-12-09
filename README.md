@@ -4,10 +4,10 @@
 
 | 項目 | 内容 |
 |---|---|
-| バージョン | 1.2.0 |
+| バージョン | 1.3.0 |
 | 状態 | 稼働中（2026-11-28 に再構築版 v1.0.0 へ切替済み） |
 | 稼働先 | Vercel（https://bosai.vercel.app） |
-| 実装 | Next.js (App Router) + TypeScript |
+| 実装 | 素の HTML / CSS / JS（画面）＋ Vercel Functions の素JS（`/api/a2s/*` プロキシ） |
 
 ## 機能
 
@@ -22,16 +22,18 @@
 
 ## データの流れ
 
-ブラウザ → 同一オリジン `/api/a2s/*`（Route Handlers がサーバー側環境変数 `A2S_TOKEN` のトークンを付与）→ A.A.S 公開API。イベントは SSE（`/api/a2s/stream`、関数上限60秒＋再接続時のリプレイで復旧）と30秒ごとのREST回復取得で維持します。地図タイルは国土地理院、雨雲は気象庁ナウキャスト、天気は Open-Meteo からブラウザが直接取得します。
+ブラウザ → 同一オリジン `/api/a2s/*`（Vercel Functions がサーバー側環境変数 `A2S_TOKEN` のトークンを付与）→ A.A.S 公開API。イベントは SSE（`/api/a2s/stream`、関数上限60秒＋再接続時のリプレイで復旧）と30秒ごとのREST回復取得で維持します。地図タイルは国土地理院、雨雲は気象庁ナウキャスト、天気は Open-Meteo からブラウザが直接取得します。
 
 ## 開発
 
 ```bash
 npm ci
-npm run dev    # 開発サーバー
-npm test       # 単体テスト（Vitest、TZ=Asia/Tokyo）
-npm run build  # 本番ビルド
+npm run dev    # 静的プレビュー（python3 -m http.server 3000。/api/a2s/* は動きません）
+npm test       # 単体テスト（Vitest、TZ=Asia/Tokyo、全327件）
 ```
+
+本番デプロイは Vercel CLI のみ（`vercel deploy --prod`）。ビルド工程はありません（静的ファイル＋Functions をそのまま配信します）。
+コード整形は `.prettierrc.json`（Prettier、printWidth 120）が基準です。
 
 環境変数（サーバー側のみ）:
 

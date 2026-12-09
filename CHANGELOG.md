@@ -1,5 +1,14 @@
 # 変更履歴
 
+## v1.3.0（2026-12-09）
+
+### 変更
+- 実装を Next.js（App Router）＋TypeScript＋React から素の HTML/CSS/JS へ全面変換した（判断記録 #28）。全URL（トップ、種別詳細25ページ、`/quakes`、`/quake?id=…`、`/forecast`、観測点・AMeDAS・河川・統計の各ページ、`/about`、`/sources`、`/api/a2s/*`）と表示内容・データは不変
+- A.A.S プロキシは Route Handlers から Vercel Functions の素JS（`api/a2s/`）へ移植した。パス・レスポンス形式・キャッシュヘッダー・SSE中継（関数上限60秒＋再接続時のリプレイ復旧）は従来どおり
+- ディレクトリ構造を役割の分かる形へ整理した（ページは直下ディレクトリの `index.html`、CSS は `css/`、画面JS は `js/`、ロジックは `js/lib/`、Functions は `api/`）。旧 `app/`・`components/`・`lib/` と Next/TypeScript 設定は参照が無いことを確認して除去した
+- CSS をデザイントークン層構成で再編し、ダーク（既定）に加えてライトテーマのトグルを追加した。Service Worker のキャッシュ名を `bosai-app-v6` へ更新した
+- コード整形の基準として `.prettierrc.json` を新設し、全 HTML/CSS/JS/JSON へ適用した。テストは素JS化（`tests/*.test.js`）し、全327件がパスする
+
 ## v1.2.0（2026-12-09）
 
 ### 追加

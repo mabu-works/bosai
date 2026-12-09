@@ -1,11 +1,8 @@
 # Dependencies
 /node_modules
 
-# Next.js build output
-/.next
-/out
-next-env.d.ts
-*.tsbuildinfo
+# Vercel local project link
+/.vercel
 
 # Logs and scratch files
 *.log
