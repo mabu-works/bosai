@@ -1,3 +1,9 @@
+// ==========================================
+// 🧰 共通基盤
+// 時刻・数値の変換、取得ヘルパー、震度・津波などの表示規則と、
+// 全体で使う定数をまとめる。
+// ==========================================
+
 const P2P_HISTORY = "https://api.p2pquake.net/v2/history";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";

@@ -1,12 +1,13 @@
-/* bosai — sub pages (vanilla JS port).
-   Ports of components/QuakesList.tsx, QuakeDetail.tsx,
-   ForecastCompare.tsx, StatsView.tsx, StationTable.tsx,
-   AmedasTable.tsx and RiverTable.tsx. No React: each render*
-   function takes a root element and renders into it, wiring its
-   own controls (day / period buttons, search box, retry buttons)
-   after each render. All interpolated data values are escaped
-   with esc() from ./common.js; scaleBadge() / fetchErrorHtml()
-   return trusted HTML built by that shared module. */
+// ==========================================
+// 📄 サブページ群（素JS移植）
+// components/QuakesList.tsx、QuakeDetail.tsx、ForecastCompare.tsx、
+// StatsView.tsx、StationTable.tsx、AmedasTable.tsx、RiverTable.tsx
+// の移植。Reactは使わず、各 render* 関数がルート要素を受け取って
+// そこへ描き、描画のたびに自分の操作部品（日／期間ボタン、検索欄、
+// 再試行ボタン）へ処理をつなぐ。埋め込むデータ値はすべて
+// ./common.js の esc() でエスケープする。scaleBadge() /
+// fetchErrorHtml() は、その共有モジュールが作る信頼済みHTMLを返す。
+// ==========================================
 
 import { esc, scaleBadge, fetchErrorHtml } from "./common.js";
 import { fetchA2sQuakes, QUAKE_LIST_LIMIT, withinQuakeWindow } from "./lib/a2s.js";
@@ -52,23 +53,22 @@ import {
 } from "./lib/stats.js";
 
 // ==========================================
-// Helpers shared by the ports
+// 🔧 移植版で共有するヘルパー
 // ==========================================
 function fmtDateTime(s) {
   const d = parseJstTime(s);
   return d ? fmtTime(d) : s;
 }
 
-// Wire the retry button inside fetchErrorHtml() output.
+// 🔁 fetchErrorHtml() の出力の中の再試行ボタンに処理をつなぐ
 function wireRetry(root, onRetry) {
   const btn = root.querySelector(".retry-btn");
   if (btn) btn.addEventListener("click", onRetry);
 }
 
-// Port of components/CanvasSlot.tsx: shows the loading message
-// while the async builder runs, replaces it with the canvas
-// (class "map-canvas"), and removes the slot entirely when the
-// builder yields null or fails.
+// 🗺️ components/CanvasSlot.tsx の移植: 非同期ビルダーの実行中は
+// 読み込み中の文言を出し、終わったらキャンバス（class "map-canvas"）に
+// 置き換える。ビルダーが null を返すか失敗したらスロット自体を取り除く
 function mountCanvasSlot(slot, build) {
   if (!slot) return;
   slot.innerHTML = `<p class="muted">地図を生成しています…</p>`;
@@ -89,7 +89,7 @@ function mountCanvasSlot(slot, build) {
 }
 
 // ==========================================
-// 1. Quakes list (components/QuakesList.tsx)
+// 🌋 地震一覧（components/QuakesList.tsx）
 // ==========================================
 export function renderQuakesList(root) {
   let cancelled = false;
@@ -146,7 +146,7 @@ export function renderQuakesList(root) {
 }
 
 // ==========================================
-// 2. Quake detail (components/QuakeDetail.tsx)
+// 🔍 地震詳細（components/QuakeDetail.tsx）
 // ==========================================
 export function renderQuakeDetail(root, quakeId) {
   let cancelled = false;
@@ -169,8 +169,8 @@ export function renderQuakeDetail(root, quakeId) {
   }
 
   function renderFound(record) {
-    // Prefecture summary from area points; station list from
-    // measured points, strongest first.
+    // 📌 都道府県の要約は地域の点から、観測点の一覧は実測の点から
+    // 強い順に作る
     const prefRows = record.points
       .filter((p) => p.isArea)
       .map((p) => ({ name: p.pref, scale: p.scale }))
@@ -285,7 +285,7 @@ export function renderQuakeDetail(root, quakeId) {
 }
 
 // ==========================================
-// 3. Forecast compare (components/ForecastCompare.tsx)
+// 🌦️ 予報くらべ（components/ForecastCompare.tsx）
 // ==========================================
 export function renderForecastCompare(root) {
   const SOURCE_KEYS = ["jma", ...COMPARE_MODEL_IDS];
@@ -393,8 +393,8 @@ export function renderForecastCompare(root) {
     const run = ++runSeq;
     settled = false;
     landed = new Set();
-    // A fresh cache entry renders instantly and skips the network
-    // entirely (retries bypass it on purpose).
+    // 📌 新しいキャッシュがあれば即座に描き、通信を丸ごと省く
+    // （再試行時は意図的にキャッシュを通らない）
     if (attempt === 0) {
       try {
         const cached = parseCompareCache(sessionStorage.getItem(COMPARE_CACHE_KEY), Date.now());
@@ -406,7 +406,7 @@ export function renderForecastCompare(root) {
           return;
         }
       } catch {
-        // Storage unavailable (private mode etc.): fetch live.
+        // 📌 保存先が使えない（プライベートモード等）: ライブで取得する
       }
     }
     data = null;
@@ -424,7 +424,7 @@ export function renderForecastCompare(root) {
     try {
       sessionStorage.setItem(COMPARE_CACHE_KEY, serializeCompareCache(result));
     } catch {
-      // Caching is best-effort only.
+      // 📌 キャッシュはベストエフォートのみ
     }
   }
 
@@ -435,7 +435,7 @@ export function renderForecastCompare(root) {
 }
 
 // ==========================================
-// 4. Stats (components/StatsView.tsx)
+// 📊 統計（components/StatsView.tsx）
 // ==========================================
 export function renderStats(root) {
   const PERIODS = [7, 30, 90];
@@ -534,10 +534,10 @@ export function renderStats(root) {
 }
 
 // ==========================================
-// 5. Station table (components/StationTable.tsx)
+// 📍 観測点テーブル（components/StationTable.tsx）
 // ==========================================
-// Pull the row array out of the common response shapes: a bare
-// array, {stations: [...]}, or the first array-valued property.
+// 📌 よくある応答の形から行の配列を取り出す: 配列そのまま、
+// {stations: [...]}、または最初に見つかった配列値のプロパティ
 function extractRows(data) {
   if (Array.isArray(data)) return data;
   if (data && typeof data === "object") {
@@ -563,9 +563,8 @@ export function renderStationTable(root, url, columns) {
     return rows.filter((r) => columns.some((c) => String(r[c.key] ?? "").includes(q)));
   }
 
-  // Update only the count + body so the search input keeps focus
-  // while typing (the React original re-rendered under a controlled
-  // input, which has the same net effect).
+  // 📌 件数と表本体だけを更新し、入力中も検索欄のフォーカスを保つ
+  // （React版は制御された入力の下で再描画していたが、結果は同じ）
   function renderBody() {
     const filtered = filteredRows();
     const countEl = root.querySelector("[data-station-count]");
@@ -634,7 +633,7 @@ export function renderStationTable(root, url, columns) {
 }
 
 // ==========================================
-// 6. AMeDAS table (components/AmedasTable.tsx)
+// 🌡️ アメダステーブル（components/AmedasTable.tsx）
 // ==========================================
 export function renderAmedasTable(root) {
   let cancelled = false;
@@ -690,7 +689,7 @@ export function renderAmedasTable(root) {
 }
 
 // ==========================================
-// 7. River table (components/RiverTable.tsx)
+// 🏞️ 河川テーブル（components/RiverTable.tsx）
 // ==========================================
 export function renderRiverTable(root) {
   let cancelled = false;

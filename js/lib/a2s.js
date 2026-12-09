@@ -1,3 +1,9 @@
+// ==========================================
+// 📡 A.A.S クライアントストア
+// ハブのイベントをSSEストリームとRESTで取り込み、種別ごとの
+// アクセサと接続状態をページ側へ提供する。
+// ==========================================
+
 import { A2S_BASE_URL } from "./config.js";
 import { GRADE_RANK, HYPOCENTER_NEAR_KM, haversineKm, numOrNull, parseJstTime } from "./core.js";
 function parseA2sConfig(rawUrl) {
@@ -259,7 +265,7 @@ function a2sQuakeToRecord(ev) {
   const rawName = String(ev.hypocenter ?? "").trim();
   const name = rawName === "\u4E0D\u660E" ? "" : rawName;
   return {
-    // 📌 The primary telegram id doubles as the detail-page lookup id.
+    // 📌 主電文のIDが、そのまま詳細ページの検索IDを兼ねる
     id: String(ev.telegramId ?? "") || ev.key,
     a2sKey: ev.key,
     time: String(ev.time ?? ""),
@@ -278,8 +284,8 @@ function a2sQuakeToRecord(ev) {
     points,
     lg: parseQuakeLg(ev.lg),
     source: "a2s",
-    // 📡 Contributing routes for attribution: the upstream
-    // sources[] when present, else the single source route.
+    // 📡 出典表示に使う寄与ルート: 上流の sources[] があればそれ、
+    // 無ければ単一の source ルート
     sources: Array.isArray(ev.sources)
       ? ev.sources.map((s) => String(s)).filter(Boolean)
       : typeof ev.source === "string" && ev.source
@@ -323,8 +329,8 @@ function mergeQuakeGroup(records) {
     ids: records.map((r) => r.id).filter(Boolean),
     a2sKey: pick((r) => r.a2sKey),
     time: primary.time,
-    // 🕐 Announcement time of the primary report (announcedTime upstream),
-    // shown on the detail page alongside the origin time.
+    // 🕐 主報告の発表時刻（上流の announcedTime）。発生時刻と並べて
+    // 詳細ページに出す
     issueTime: pick((r) => (r.issueTime ? r.issueTime : null)) ?? primary.time,
     types: [...new Set(records.map((r) => r.issueType).filter(Boolean))],
     hasDetail: records.some((r) => r.issueType === "DetailScale"),
@@ -340,11 +346,11 @@ function mergeQuakeGroup(records) {
     lat: pick((r) => r.lat),
     lon: pick((r) => r.lon),
     points,
-    // 📳 Sticky like the hub's store: a follow-up without the LPGM
-    // block must not erase an observation already obtained.
+    // 📳 ハブのストアと同じく粘着させる: LPGMブロックの無い続報で、
+    // 取得済みの観測を消してはいけない
     lg: pick((r) => r.lg),
     maxPoint: maxObservedPoint(points),
-    // 📡 Union of contributing routes (first-seen order).
+    // 📡 寄与ルートの和集合（最初に現れた順）
     sources: [...new Set(records.flatMap((r) => r.sources ?? []))],
   };
 }

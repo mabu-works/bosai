@@ -1,12 +1,14 @@
-/* bosai — top-page dashboard (plain JS port of components/Dashboard.tsx).
-   Live data comes from the A.A.S client store (js/lib/a2s.js): an SSE
-   stream plus a 30-second REST recovery pass. The page composes the EEW
-   and tsunami banners, the latest quake with its report/marker maps,
-   saved places with their measured/forecast intensities, the weather
-   and radar cards for one selected point, active warnings and typhoons,
-   the advisory sections and the A.A.S status line. Rendering rebuilds
-   the root HTML on each store change; canvas slots are rebuilt only
-   when their data key changes, and form focus is preserved. */
+// ==========================================
+// 📊 トップページのダッシュボード
+// components/Dashboard.tsx の素JS移植。ライブデータは A.A.S
+// クライアントストア（js/lib/a2s.js）から受け取る。SSEストリームに
+// 加え、30秒ごとのRESTで取りこぼしを回収する。組み立てるのは、EEWと
+// 津波のバナー、最新地震（報告・地図）、登録地点ごとの実測・予報震度、
+// 選択中地点の天気とレーダー、有効な警報と台風、助言セクション、
+// A.A.S のステータス行。描画はストアの変化ごとにルートHTMLを
+// 作り直し、キャンバススロットはデータキーが変わった時だけ
+// 作り直す。フォームのフォーカスは保持する。
+// ==========================================
 
 import {
   a2sConnectionState,
@@ -125,7 +127,7 @@ import { KIND_PAGES, kindPageHref } from "./lib/kind-pages.js";
 import { esc, scaleBadge, fetchErrorHtml, canvasSlot } from "./common.js";
 import { advisorySectionRender, renderFdmaSection, renderTideSection, eewHeadline, fmtDateTime } from "./kind.js";
 
-// "HH:MM" only, for the hourly forecast strip.
+// 🕐 時間帯予報の帯表示用に "HH:MM" だけを取り出す
 function fmtHour(s) {
   const d = parseJstTime(s);
   if (!d) return s;
@@ -180,7 +182,7 @@ function mountAdvisory(id, title, items, opts = {}) {
 
 function render() {
   const nowMs = state.nowMs;
-  // Preserve place-form focus/value across rebuilds.
+  // 📌 作り直しの前後で地点フォームのフォーカスと入力値を保持する
   const active = document.activeElement;
   const focusId = active && root.contains(active) ? active.id : null;
   const selStart = focusId === "place-query" ? active.selectionStart : null;
@@ -349,7 +351,7 @@ function render() {
     html += `</section>`;
   }
 
-  // Latest quake.
+  // 🌋 最新の地震
   html += `<section class="card"><h2>最新の地震</h2>`;
   if (latest) {
     html += `<p class="quake-summary">${showScaleBadge(latest.maxScale) ? scaleBadge(latest.maxScale, "lg") : esc(maxScaleText(latest.maxScale))} ${esc(fmtDateTime(latest.time))}ごろ ${esc(latest.hypocenter)} ${latest.magnitude !== null ? `M${latest.magnitude}` : ""} 深さ${esc(depthLabel(latest.depthKm))}</p>
@@ -383,7 +385,7 @@ function render() {
   }
   html += `</section>`;
 
-  // Places.
+  // 📍 登録地点
   html += `<section class="card"><h2>登録地点</h2>`;
   if (state.places.length === 0) {
     html += `<p class="muted">地点を登録すると、その場所の実測震度と EEW 予測震度を表示します（この端末にのみ保存されます）。</p>`;
@@ -403,7 +405,7 @@ function render() {
     ${state.placeMsg ? `<p class="muted">${esc(state.placeMsg)}</p>` : ""}
   </section>`;
 
-  // Weather.
+  // 🌦️ 天気
   html += `<section class="card"><h2>天気（${esc(weatherPoint.name)}）</h2>`;
   if (forecast) {
     html += `<p class="weather-current"><span class="weather-emoji">${esc(WMO_EMOJI[forecast.current.code ?? -1] ?? "")}</span>${esc(WMO_WEATHER[forecast.current.code ?? -1] ?? "―")} ${esc(formatTemp(forecast.current.temp))} 風速${esc(formatRound(forecast.current.windSpeed))}m/s 降水${esc(formatRound(forecast.current.precip))}mm</p>
@@ -428,7 +430,7 @@ function render() {
   }
   html += `</section>`;
 
-  // Radar.
+  // 📡 レーダー
   html += `<section class="card"><h2>雨雲レーダー（${esc(weatherPoint.name)}）</h2><canvas id="radar-canvas" class="radar-canvas"></canvas>${
     radarFailed
       ? `<p class="muted">レーダー情報を取得できませんでした</p>`
@@ -437,7 +439,7 @@ function render() {
         : ""
   }</section>`;
 
-  // Warnings.
+  // ⚠️ 警報
   if (warnings.length > 0) {
     html += `<section class="card"><h2>気象警報・注意報</h2>`;
     if (warningsStale) {
@@ -456,7 +458,7 @@ function render() {
     html += `</section>`;
   }
 
-  // Typhoons.
+  // 🌀 台風
   if (typhoons.length > 0) {
     html += `<section class="card"><h2>台風情報</h2>${typhoons
       .map(
@@ -538,7 +540,7 @@ function render() {
 
   root.innerHTML = html;
 
-  // Canvas slots (rebuilt only when their data key changes).
+  // 🗺️ キャンバススロット（データキーが変わった時だけ作り直す）
   if (showEew && eew && !eew.cancel) {
     mountSlot("slot-eew", `eew-${eew.key}-${eew.serial ?? 0}`, async () => {
       const result = await buildEewFillCanvas(eew, eewHeadline(eew));
@@ -559,7 +561,7 @@ function render() {
     });
   }
 
-  // Advisory sections and store-driven sections.
+  // 📋 助言セクションと、ストア連動のセクション
   for (const [id, title, items, opts] of advisories) {
     mountAdvisory(id, title, items, opts);
   }
@@ -744,7 +746,7 @@ function refresh() {
   state.nowMs = Date.now();
 }
 
-// Live store: stream + periodic REST recovery + status.
+// 📡 ライブストア: ストリーム＋定期REST回収＋ステータス
 setA2sOnChange(() => render());
 startA2sStream();
 refresh();

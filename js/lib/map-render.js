@@ -1,3 +1,8 @@
+// ==========================================
+// 🎨 地図の描画
+// キャンバスへ地図タイル、震源・観測点、ラベルを描く。
+// ==========================================
+
 import { quakeMapCredit } from "./attribution.js";
 import {
   coordLabel,
@@ -558,9 +563,9 @@ async function buildIntensityMarkerCanvas(points, record, opts = {}) {
       : "\u5730\u9707\u767A\u751F";
   const lines = [
     `\u9707\u5EA6\u901F\u5831 ${timeText} ${hypoText}`.trim(),
-    // 📌 Observation-less foreign quakes have no maximum intensity to
-    // name; the banner carries the magnitude instead of 「最大震度
-    // 不明」 (same rule as the report panel's hero).
+    // 📌 観測の無い国外地震には名指せる最大震度が無い。バナーには
+    // 「最大震度不明」の代わりにマグニチュードを出す（報告パネルの
+    // 主表示と同じ規則）
     useMagnitudeHero(record)
       ? `\u898F\u6A21 M${record.magnitude}`
       : `\u6700\u5927\u9707\u5EA6 ${mapScaleLabel(record?.maxScale ?? 0)}`,

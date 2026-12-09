@@ -1,11 +1,13 @@
-/* bosai — A.A.S proxy: master-data relay (Vercel Function, plain JS).
-   Observation points, forecast zones, polygons and similar master data
-   are aggregated by A.A.S; the browser fetches them only through this
-   same-origin endpoint. Master data changes rarely, so the shared CDN
-   cache is long (s-maxage=3600, stale-while-revalidate=86400) to keep
-   upstream requests low. Only the dataset names in the A.A.S contract
-   (api/a2s/_upstream.js MASTER_DATASETS) are relayed; anything else is
-   answered 404 locally without contacting the upstream. */
+// ==========================================
+// 🗂️ A.A.S 代理: マスターデータの中継
+// Vercel Function の素JS。観測点、予報区、ポリゴン等のマスター
+// データは A.A.S が集約し、ブラウザはこの同一オリジンの窓口からのみ
+// 取得する。マスターはめったに変わらないため、共有CDNキャッシュを
+// 長くし（s-maxage=3600、stale-while-revalidate=86400）、上流への
+// リクエストを抑える。中継するのは A.A.S の契約にあるデータセット名
+// （api/a2s/_upstream.js の MASTER_DATASETS）だけで、それ以外は
+// 上流へ問い合わせずにその場で 404 を返す。
+// ==========================================
 
 import { isMasterDataset, jsonError, MASTER_CACHE_CONTROL, relayJson } from "../_upstream.js";
 

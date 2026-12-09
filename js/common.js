@@ -1,14 +1,16 @@
-/* bosai — shared foundation for every page (plain JS, no framework).
-   DOM helpers, HTML escaping, the intensity badge, the fetch-error
-   block, the canvas slot, the theme toggle and the service-worker
-   registration. Page scripts import what they need from here; the
-   data logic itself lives in js/lib/. */
+// ==========================================
+// 🧰 全ページ共通の土台
+// DOMヘルパー、HTMLエスケープ、震度バッジ、取得エラー表示、
+// キャンバススロット、テーマ切り替え、Service Worker登録を担う。
+// 各ページのスクリプトは必要なものだけを取り込んで使う。
+// データ処理の本体は js/lib/ にある。
+// ==========================================
 
 import { scaleLabel, scaleStyle } from "./lib/core.js";
 
-// Escape a value for interpolation into an HTML string. All data that
-// reaches the page (hub events, master data, geocoding results) goes
-// through this before it is placed into innerHTML.
+// 🛡️ HTML文字列へ埋め込む値のエスケープ。ページに届くデータ
+// （ハブのイベント、マスターデータ、ジオコーディング結果）は
+// すべて、これを通してから innerHTML へ入れる
 export function esc(value) {
   if (value === null || value === undefined) return "";
   return String(value)
@@ -19,28 +21,28 @@ export function esc(value) {
     .replaceAll("'", "&#39;");
 }
 
-// Intensity badge (port of components/ScaleBadge.tsx).
+// 📳 震度バッジ（components/ScaleBadge.tsx の移植）
 export function scaleBadge(scale, size = "md") {
   const color = scaleStyle(scale).color;
   const fg = scale === 40 ? "#212121" : "#ffffff";
   return `<span class="scale-badge scale-badge-${size}" style="background-color:${color};color:${fg}">${esc(scaleLabel(scale))}</span>`;
 }
 
-// Fetch-error block (port of components/FetchError.tsx). The retry
-// button carries class "retry-btn"; the caller wires its click.
+// ⚠️ 取得エラー表示（components/FetchError.tsx の移植）。再試行
+// ボタンは class "retry-btn" を持ち、クリック処理は呼び出し側がつなぐ
 export function fetchErrorHtml(message) {
   return `<p class="muted">${esc(message)} <button type="button" class="retry-btn">再試行</button></p>`;
 }
 
-// Wire the retry button inside a container rendered with fetchErrorHtml.
+// 🔁 fetchErrorHtml で描いた範囲の中の再試行ボタンに処理をつなぐ
 export function wireRetry(root, onRetry) {
   const btn = root.querySelector(".retry-btn");
   if (btn) btn.addEventListener("click", () => onRetry());
 }
 
-// Canvas slot (port of components/CanvasSlot.tsx): run an async canvas
-// builder and place the resulting canvas. A failed or empty build
-// renders nothing, exactly as the original did.
+// 🗺️ キャンバススロット（components/CanvasSlot.tsx の移植）: 非同期
+// ビルダーを実行して、できたキャンバスを置く。失敗・空の場合は
+// 元の実装どおり何も描かない
 export async function canvasSlot(container, build, caption) {
   if (!container) return;
   container.innerHTML = `<p class="muted">地図を生成しています…</p>`;
@@ -59,13 +61,13 @@ export async function canvasSlot(container, build, caption) {
       container.appendChild(p);
     }
   } catch {
-    // A failed map build omits the slot entirely.
+    // 📌 地図の生成に失敗したらスロット自体を無くす
     container.replaceChildren();
   }
 }
 
-// Theme: dark is the site's design default; the toggle stores the
-// visitor's choice in localStorage ("bosai-theme").
+// 🎨 テーマ: ダークがこのサイトの設計上の既定。切り替え結果は
+// localStorage（"bosai-theme"）に保存する
 export function initTheme() {
   const btn = document.querySelector(".theme-toggle");
   const apply = (theme) => {
@@ -86,22 +88,22 @@ export function initTheme() {
       try {
         localStorage.setItem("bosai-theme", next);
       } catch {
-        // Storage may be unavailable; the toggle still applies.
+        // 📌 保存先が使えなくても切り替え自体は効かせる
       }
       apply(next);
     });
   }
 }
 
-// Service worker registration (port of components/SwRegister.tsx).
+// ⚙️ Service Worker の登録（components/SwRegister.tsx の移植）
 export function registerSw() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Registration failure leaves the site fully usable.
+      // 📌 登録に失敗してもサイトはそのまま使える
     });
   }
 }
 
-// Run on every page: theme + service worker.
+// 🚀 全ページで実行: テーマと Service Worker
 initTheme();
 registerSw();

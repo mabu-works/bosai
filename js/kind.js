@@ -1,10 +1,11 @@
-/* bosai — kind sections shared by the dashboard and the per-kind
-   detail pages (/[kind], DESIGN #27): the generic advisory panel,
-   the FDMA damage-report section and the tide station table, plus
-   the time / EEW headline formatters they and the dashboard use,
-   and the per-kind detail renderer (port of components/KindDetail.tsx).
-   Vanilla-JS port of components/KindSections.tsx and
-   components/KindDetail.tsx; behaviour and wording are unchanged. */
+// ==========================================
+// 🗂️ 種別セクション（ダッシュボードと種別詳細で共有）
+// /[kind]（DESIGN #27）。汎用の助言パネル、FDMA被害報告セクション、
+// 潮位観測点テーブルと、それらとダッシュボードが使う時刻・EEW見出しの
+// 整形、それに種別詳細の描画（components/KindDetail.tsx の移植）。
+// components/KindSections.tsx と KindDetail.tsx の素JS移植で、
+// 動作と言い回しは変えていない。
+// ==========================================
 
 import {
   a2sConnectionState,
@@ -102,34 +103,32 @@ import { buildEewFillCanvas, buildTsunamiCoastCanvas } from "./lib/map-render.js
 import { eewLocalForecasts, loadPlaces } from "./lib/places.js";
 import { canvasSlot, esc, fetchErrorHtml, scaleBadge } from "./common.js";
 
-// 🕐 "M/D HH:MM" from a JST timestamp string (fmtTime already includes
-// the date).
+// 🕐 JSTのタイムスタンプ文字列から "M/D HH:MM" を作る
+// （fmtTime は日付も含む）
 export function fmtDateTime(s) {
   const d = parseJstTime(s ?? null);
   if (!d) return s ? String(s) : "―";
   return fmtTime(d);
 }
 
-// 🚨 The EEW headline shown in the banner and the map panel.
+// 🚨 バナーと地図パネルに出すEEWの見出し
 export function eewHeadline(eew) {
   const base = eew.cancel ? "緊急地震速報（取消）" : eew.isWarn ? "緊急地震速報（警報）" : "緊急地震速報（予報）";
   const serial = eew.serial ? ` 第${eew.serial}報` : "";
   return base + serial + (eew.isFinal ? "（最終）" : "");
 }
 
-// 📋 One dashboard card for an advisory kind, rendered from the
-// generic advisory items (lib/kind-labels.js): a colour chip in the
-// bot's severity colour, the title, a meta line and body lines.
-// Kinds without a bosai map surface ship as this panel/list form.
-// 📋 Display volume (DESIGN #22): sections whose kind is bulk /
-// periodic pass a `limit` and lead with a summary — the newest
-// `limit` items, the total count and the section's newest source
-// timestamp — with a client-side expand for the rest. Alert-grade
-// sections omit the limit and always render in full.
-// Returns "" when there are no items (the React original returned
-// null). `expanded` defaults to false; the show-more / show-less
-// button carries data-advisory-toggle so advisorySectionRender can
-// wire it.
+// 📋 助言種別のダッシュボードカード1件。汎用の助言項目
+// （lib/kind-labels.js）から描く: Botの深刻度色のチップ、タイトル、
+// メタ行、本文行。bosai に地図の表示面が無い種別は、このパネル／
+// リスト形式で出す
+// 📋 表示量（DESIGN #22）: 大量・定期更新の種別は `limit` を渡し、
+// 先頭に要約（新しい順の `limit` 件、全件数、そのセクションの最新の
+// 出典時刻）を置いて、残りはクライアント側で展開する。警報級の
+// セクションは limit を省き常に全件表示する。項目が無ければ "" を
+// 返す（React版は null を返していた）。`expanded` の既定は false。
+// もっと見る／閉じるボタンは data-advisory-toggle を持ち、
+// advisorySectionRender が処理をつなぐ
 export function advisorySectionHtml({ title, items, limit, updatedAt, expanded = false }) {
   if (items.length === 0) return "";
   const { shown, hiddenCount } = cappedItems(items, limit, expanded);
@@ -153,12 +152,11 @@ export function advisorySectionHtml({ title, items, limit, updatedAt, expanded =
   return html;
 }
 
-// 📋 Render an advisory section into `root` (replacing its content)
-// and wire the show-more / show-less button with plain JS state.
-// `state` is an optional { expanded } holder the caller may keep
-// across re-renders so the expanded view survives a store refresh;
-// a fresh collapsed state is used when it is omitted. Returns the
-// state holder in effect.
+// 📋 助言セクションを `root` へ描き（中身は入れ替え）、もっと見る／
+// 閉じるボタンに素JSの状態で処理をつなぐ。`state` は任意の
+// { expanded } の入れ物で、呼び出し側が描き直しをまたいで保持すれば
+// 展開表示がストア更新後も残る。省略時は新しい折りたたみ状態を使う。
+// 実際に使った state の入れ物を返す
 export function advisorySectionRender(root, { title, items, limit, updatedAt }, state = { expanded: false }) {
   root.innerHTML = advisorySectionHtml({ title, items, limit, updatedAt, expanded: state.expanded });
   const btn = root.querySelector("[data-advisory-toggle]");
@@ -171,10 +169,9 @@ export function advisorySectionRender(root, { title, items, limit, updatedAt }, 
   return state;
 }
 
-// 🚒 One FDMA damage table （人的 or 住家）: prefecture rows plus
-// the total row. Blank source cells render "―" (unreported) via
-// fdmaFigure; the distinction from an explicit 0 is the point of
-// the table, so no cell is ever dropped.
+// 🚒 FDMA被害表（人的または住家）1つ: 都道府県行と合計行。出典が
+// 空のセルは fdmaFigure で "―"（未報告）と描く。明示された 0 との
+// 区別こそがこの表の要点なので、セルを落とすことは決してしない
 function fdmaDamageTableHtml(caption, figures, rows, total) {
   let html = `<h4>${esc(caption)}</h4>`;
   html += `<table class="data-table"><thead><tr><th>都道府県</th>`;
@@ -189,10 +186,9 @@ function fdmaDamageTableHtml(caption, figures, rows, total) {
   return html;
 }
 
-// 🚒 The FDMA damage-report panel (DESIGN #20): a dedicated
-// section, not the generic advisory shape — the structured
-// damage tables are the content. HQ entries are bounded like
-// the other panels' lists.
+// 🚒 FDMA被害報告パネル（DESIGN #20）: 汎用の助言形式ではなく
+// 専用セクションで、構造化された被害表そのものが中身。本部（HQ）の
+// 項目は他のパネルのリストと同様に件数を絞る
 const FDMA_HQ_LIMIT = 10;
 
 function fdmaSectionHtml() {
@@ -248,31 +244,29 @@ function fdmaSectionHtml() {
   return html;
 }
 
-// 🚒 Render the FDMA damage-report panel into `root` (replacing its
-// content). Renders nothing when there are no reports, exactly as
-// the React original returned null.
+// 🚒 FDMA被害報告パネルを `root` へ描く（中身は入れ替え）。報告が
+// 無ければ何も描かない。React版が null を返していたのと正確に同じ
 export function renderFdmaSection(root) {
   root.innerHTML = fdmaSectionHtml();
 }
 
-// 🌊 The tide station table (DESIGN #20): all retained stations
-// in the accessor's order (warning-standard stations first, then
-// today's largest departures), bounded for the dashboard with
-// the full count stated — the bound is a summary-first cap with
-// a client-side expand since DESIGN #22. Levels are cm on each
-// station's datum.
+// 🌊 潮位観測点テーブル（DESIGN #20）: 保持中の全観測点を
+// アクセサの順（警報基準の観測点が先、次に本日の偏差が大きい順）で
+// 並べ、ダッシュボード用に全件数を明記したうえで件数を絞る。この
+// 上限は DESIGN #22 以来の要約優先の絞りで、残りはクライアント側で
+// 展開する。潮位は各観測点の基準面からの cm
 const TIDE_TABLE_LIMIT = 30;
 
-// Expanded state kept per root element so a store-driven
-// re-render into the same root keeps the expanded view.
+// 📌 展開状態はルート要素ごとに保持し、同じルートへのストア連動の
+// 再描画でも展開表示を保つ
 const tideStateByRoot = new WeakMap();
 
 function tideSectionHtml(expanded) {
   const stations = tideStations();
   if (stations.length === 0) return "";
-  // 📋 Summary-first like the other bulk sections (DESIGN #22):
-  // the accessor's order (warning-standard stations first) keeps
-  // the most relevant stations in the collapsed view.
+  // 📋 他の大量セクションと同様に要約優先（DESIGN #22）:
+  // アクセサの順（警報基準の観測点が先）のおかげで、折りたたみ
+  // 表示には最も関係の深い観測点が残る
   const { shown } = cappedItems(stations, TIDE_TABLE_LIMIT, expanded);
   const latestObserved = stations.reduce((acc, v) => (acc === null || v.observedAt > acc ? v.observedAt : acc), null);
   const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
@@ -304,11 +298,11 @@ function tideSectionHtml(expanded) {
   return html;
 }
 
-// 🌊 Render the tide station table into `root` (replacing its
-// content) and wire the expand/collapse button. `state` is an
-// optional { expanded } holder kept across re-renders; when it is
-// omitted, the state is kept per root element. Renders nothing
-// when there are no stations. Returns the state holder in effect.
+// 🌊 潮位観測点テーブルを `root` へ描き（中身は入れ替え）、展開／
+// 折りたたみボタンに処理をつなぐ。`state` は描き直しをまたいで
+// 保持する任意の { expanded } の入れ物で、省略時はルート要素ごとに
+// 状態を保持する。観測点が無ければ何も描かない。実際に使った
+// state の入れ物を返す
 export function renderTideSection(root, state) {
   const holder = state ?? tideStateByRoot.get(root) ?? { expanded: false };
   tideStateByRoot.set(root, holder);
@@ -323,17 +317,17 @@ export function renderTideSection(root, state) {
   return holder;
 }
 
-/* bosai — per-kind detail page body (/[kind], DESIGN #27).
-   Same live store, same accessors, same item mappers and the
-   same section components as the dashboard, narrowed to one
-   kind: the detail page presents exactly the view the top page
-   presents for that kind. Kinds the dashboard only shows while
-   active (EEW / tsunami banners, warnings, typhoons) show the
-   dashboard's own empty wording here instead of vanishing, and
-   a failed load reads as a failure with a retry, never as an
-   endless loading state （判断記録 #21).
-   Returns a cleanup function that stops the refresh interval and
-   detaches the store listener. */
+// ==========================================
+// 📄 種別詳細ページの本体
+// /[kind]（DESIGN #27）。同じライブストア、同じアクセサ、同じ項目
+// マッパー、同じセクション部品をダッシュボードと共有し、1種別に
+// 絞る: 詳細ページはトップページがその種別に出す見た目を正確に
+// そのまま出す。ダッシュボードが有効な間だけ出す種別（EEW／津波の
+// バナー、警報、台風）は、ここでは消えずにダッシュボード自身の
+// 空状態の文言を出す。読み込み失敗は、終わらない読み込み中では
+// なく、再試行できる失敗として読める形にする（判断記録 #21）。
+// 更新間隔タイマーを止め、ストアのリスナーを外す後片付け関数を返す。
+// ==========================================
 export function renderKindDetail(root, slug) {
   let nowMs = Date.now();
   let status = null;
@@ -341,8 +335,8 @@ export function renderKindDetail(root, slug) {
   let a2sFailed = false;
   let a2sLoaded = false;
   let disposed = false;
-  // Expand/collapse state for the advisory and tide sections,
-  // kept across store-driven re-renders.
+  // 📌 助言と潮位セクションの展開／折りたたみ状態。ストア連動の
+  // 再描画をまたいで保持する
   const advisoryStates = new Map();
   const tideState = { expanded: false };
   const advisoryStateFor = (title) => {
@@ -412,8 +406,8 @@ export function renderKindDetail(root, slug) {
     return p;
   }
 
-  // Build the per-kind body element (or the empty state), exactly
-  // as the React original selected it per slug.
+  // 📌 種別ごとの本体要素（または空状態）を作る。React版がスラッグ
+  // ごとに選んでいたのと正確に同じ選び方
   function bodyEl() {
     if (slug === "eew") {
       const eew = currentEew();
@@ -601,8 +595,8 @@ export function renderKindDetail(root, slug) {
       return host;
     }
 
-    // 📋 The generic advisory kinds: the dashboard's own section
-    // titles, item mappers, limits and updatedAt, per kind.
+    // 📋 汎用の助言種別: ダッシュボード自身のセクションタイトル、
+    // 項目マッパー、limit、updatedAt を種別ごとに
     const outlooks = slug === "outlook" ? recentOutlooks(100) : [];
     const marineWarnings = slug === "marine-warning" ? recentMarineWarnings(100) : [];
     const marineForecasts = slug === "marine-forecast" ? recentMarineForecasts(100) : [];
@@ -727,8 +721,8 @@ export function renderKindDetail(root, slug) {
     root.replaceChildren(dashboard);
   }
 
-  // 📡 Live store: stream + periodic REST recovery + status
-  // (the dashboard's bootstrap, unchanged).
+  // 📡 ライブストア: ストリーム＋定期REST回収＋ステータス
+  // （ダッシュボードの起動処理、そのまま）
   places = loadPlaces();
   setA2sOnChange(() => {
     if (!disposed) render();

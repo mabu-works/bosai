@@ -1,3 +1,8 @@
+// ==========================================
+// 🗂️ 種別ページの並び順
+// 種別詳細ページの表示順と、前後ナビ・対応表を作る。
+// ==========================================
+
 import { A2S_EVENT_KINDS } from "./a2s.js";
 import { KIND_LABELS } from "./kind-labels.js";
 const KIND_PAGE_ORDER = [

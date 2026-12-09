@@ -1,7 +1,9 @@
-/* bosai — A.A.S proxy: event list relay (Vercel Function, plain JS).
-   The browser only ever sees this same-origin endpoint and holds no
-   credential. kind / limit / since are forwarded to the upstream
-   /v1/events and the request is authenticated with the server-side token. */
+// ==========================================
+// 📡 A.A.S 代理: イベント一覧の中継
+// Vercel Function の素JS。ブラウザが見るのはこの同一オリジンの
+// 窓口だけで、認証情報は持たない。kind / limit / since を上流の
+// /v1/events へ転送し、リクエストはサーバー側のトークンで認証する。
+// ==========================================
 
 import { relayJson } from "./_upstream.js";
 

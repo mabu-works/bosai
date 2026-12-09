@@ -1,3 +1,9 @@
+// ==========================================
+// 📍 登録地点
+// 地点の保存・読み込みと、ジオコーディング、実測・予報震度の
+// 照合用データの整形を担う。
+// ==========================================
+
 import { GEOCODING_URL, numOrNull } from "./core.js";
 const PLACES_STORAGE_KEY = "bosai-places";
 function normalizePlace(v) {
@@ -12,8 +18,7 @@ function normalizePlace(v) {
     name,
     lat,
     lon,
-    // 🏙️ city feeds the measured-intensity match; pref and area feed the
-    // EEW forecast match.
+    // 🏙️ city は実測震度の照合に、pref と area はEEW予報の照合に使う
     city: String(rec.city ?? "").trim(),
     pref: String(rec.pref ?? "").trim(),
     area: String(rec.area ?? "").trim(),

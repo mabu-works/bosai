@@ -1,7 +1,9 @@
-/* bosai — per-kind detail page entry (/[kind]/, DESIGN #27).
-   The shell HTML carries the kind slug in #kind-root[data-slug];
-   this script renders the live detail (js/kind.js) and the
-   prev/next navigation from the dashboard display order. */
+// ==========================================
+// 📄 種別詳細ページの入口
+// /[kind]/（DESIGN #27）。シェルのHTMLが種別スラッグを
+// #kind-root[data-slug] に持つ。このスクリプトはライブ詳細
+// （js/kind.js）と、ダッシュボードの表示順に基づく前後ナビを描く。
+// ==========================================
 
 import { KIND_PAGES, kindNeighbours, kindPageHref } from "./lib/kind-pages.js";
 import { renderKindDetail } from "./kind.js";

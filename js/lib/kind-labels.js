@@ -1,3 +1,8 @@
+// ==========================================
+// 🏷️ 種別ラベルと表示整形
+// 各種別のタイトル、メタ行、本文行など、パネル表示の文言を作る。
+// ==========================================
+
 import { fmtTime, parseJstTime } from "./core.js";
 function issuedMeta(reportDatetime) {
   if (!reportDatetime) return "";
@@ -527,8 +532,8 @@ function marineForecastItem(v) {
       issuedMeta(v.reportDatetime),
       v.validUntil ? `\u6709\u52B9\u671F\u9650: ${v.validUntil}` : null,
     ]),
-    // 📌 The headline falls back to the title hub-side; repeating
-    // it as a body line would only duplicate the panel title.
+    // 📌 見出しはハブ側でタイトルへフォールバックする。それを本文行
+    // として繰り返すと、パネルのタイトルと重複するだけになる
     lines: [
       ...textLines(v.headline && v.headline !== v.title ? v.headline : "", v.text),
       ...marineWarningLines(v.warnings),

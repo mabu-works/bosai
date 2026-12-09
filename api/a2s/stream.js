@@ -1,13 +1,15 @@
-/* bosai — A.A.S proxy: SSE stream relay (Vercel Function, plain JS).
-   Opens the upstream /v1/stream with the server-side token and passes the
-   event stream through to the browser, which holds no credential.
-   The function lifetime is capped at 60 seconds; when it ends, the
-   client's EventSource reconnects automatically and the A2S replay (up
-   to the `ready` frame) restores continuity, so nothing is lost. */
+// ==========================================
+// 📡 A.A.S 代理: SSEストリームの中継
+// Vercel Function の素JS。上流の /v1/stream をサーバー側のトークンで
+// 開き、イベントストリームをブラウザへそのまま流す。ブラウザは
+// 認証情報を持たない。関数の寿命は上限60秒で、終わるとクライアントの
+// EventSource が自動で再接続し、A2S のリプレイ（`ready` フレームまで）で
+// 連続性が戻るため、取りこぼしは生じない。
+// ==========================================
 
 import { getToken, jsonError, UPSTREAM_BASE } from "./_upstream.js";
 
-// Maximum function duration in seconds; recovery is by reconnect+replay.
+// ⏱️ 関数の最大実行時間（秒）。復旧は再接続＋リプレイで行う
 export const config = { maxDuration: 60 };
 
 export async function GET(req) {
@@ -20,12 +22,12 @@ export async function GET(req) {
   try {
     upstream = await fetch(`${UPSTREAM_BASE}/v1/stream`, {
       headers: { Authorization: `Bearer ${token}` },
-      // Abort the upstream connection when the client disconnects.
+      // 📌 クライアントが切断したら上流の接続も中断する
       signal: req.signal,
     });
   } catch {
-    // On a client abort the response side is already gone; return an
-    // empty 499 instead of an error body.
+    // 📌 クライアント中断時は応答側が既に消えているため、エラー本文では
+    // なく空の 499 を返す
     if (req.signal?.aborted) return new Response(null, { status: 499 });
     return jsonError(502, "a2s_upstream_unavailable");
   }

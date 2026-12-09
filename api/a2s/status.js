@@ -1,5 +1,8 @@
-/* bosai — A.A.S proxy: status relay (Vercel Function, plain JS).
-   Fetches the upstream /v1/status with the server-side token. */
+// ==========================================
+// 📡 A.A.S 代理: ステータスの中継
+// Vercel Function の素JS。上流の /v1/status をサーバー側の
+// トークンで取得する。
+// ==========================================
 
 import { relayJson } from "./_upstream.js";
 

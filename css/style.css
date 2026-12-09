@@ -1,11 +1,10 @@
-/* bosai — global styles.
-   Layered as: 1) design tokens, 2) base, 3) layout, 4) components,
-   5) per-page rules (body.page-*). Dark is the design default
-   (themeColor #0b1220); [data-theme="light"] is the toggle variant.
-   Both themes keep body text and muted text at 4.5:1 or better
-   against their surfaces. */
+/* 🎨 全体のスタイル
+   デザイントークン、ベース、レイアウト、コンポーネント、ページ固有
+   ルール（body.page-*）の層構成。ダークが設計上の既定
+   （themeColor #0b1220）で、[data-theme="light"] が切り替え側。
+   両テーマとも本文と補助文字は背景に対して 4.5:1 以上を保つ。 */
 
-/* 1) Design tokens. */
+/* 🎨 デザイントークン */
 :root {
   --bg: #0b1220;
   --surface: #131e33;
@@ -117,8 +116,8 @@ a {
   color: var(--muted);
 }
 
-/* 🚨 Banners. The [hidden] guard keeps a hidden banner from ever
-   rendering (defence in depth alongside conditional rendering). */
+/* 🚨 バナー。[hidden] のガードにより、隠したバナーが描画される
+   ことは決してない（条件付き描画との二重防御） */
 .banner {
   border-radius: 10px;
   padding: 14px 16px;
@@ -151,7 +150,7 @@ a {
   font-size: 18px;
 }
 
-/* 📳 Intensity badges. */
+/* 📳 震度バッジ */
 .scale-badge {
   display: inline-block;
   border-radius: 6px;
@@ -176,7 +175,7 @@ a {
   padding: 3px 12px;
 }
 
-/* 📋 Tables. */
+/* 📋 テーブル */
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -205,8 +204,8 @@ a {
   margin: 10px 0;
 }
 
-/* 🌦️ Forecast comparison table: horizontally scrollable on
-   narrow screens, with the city column pinned to the left. */
+/* 🌦️ 予報くらべの表: 狭い画面では横スクロールし、都市の列を
+   左に固定する */
 .table-scroll {
   overflow-x: auto;
 }
@@ -237,7 +236,7 @@ a {
   font-size: 12px;
 }
 
-/* 🗺️ Canvases. */
+/* 🗺️ キャンバス */
 .map-canvas,
 .radar-canvas {
   max-width: 100%;
@@ -245,7 +244,7 @@ a {
   border-radius: 6px;
 }
 
-/* 📍 Places. */
+/* 📍 地点 */
 .place-list {
   list-style: none;
   padding: 0;
@@ -306,7 +305,7 @@ button[aria-pressed="true"] {
   color: #0b1220;
 }
 
-/* 🌦️ Weather. */
+/* 🌦️ 天気 */
 .weather-current {
   font-size: 18px;
 }
@@ -334,7 +333,7 @@ button[aria-pressed="true"] {
   font-size: 13px;
 }
 
-/* 🌋 Quake lists. */
+/* 🌋 地震一覧 */
 .quake-summary {
   font-size: 17px;
   display: flex;
@@ -378,9 +377,8 @@ button[aria-pressed="true"] {
   font-size: 13px;
 }
 
-/* 📋 Advisory kinds (stage 3): one block per event inside the
-   kind's card, with a severity colour chip in the bot's canon
-   colour (lib/kind-labels.ts). */
+/* 📋 助言種別: 種別のカードの中にイベントごとのブロックを1件ずつ
+   置き、深刻度色のチップは Bot の正規色（lib/kind-labels.js）を使う */
 .advisory-block {
   border-top: 1px solid var(--border);
   padding: 10px 0 4px;
@@ -407,9 +405,8 @@ button[aria-pressed="true"] {
   flex: none;
 }
 
-/* 🏃 Non-official evacuation data (fallback route) is marked as
-   such, in the bot's wording, so it never reads as an official
-   order. */
+/* 🏃 非公式の避難データ（フォールバック経路）は、公式の指示と
+   読まれないよう、Botの言い回しでその旨を明示する */
 .evac-unofficial {
   color: var(--danger);
   font-weight: bold;
@@ -433,7 +430,7 @@ button[aria-pressed="true"] {
   margin: 8px 0;
 }
 
-/* 5) Header extras, skip link and per-page rules. */
+/* 🧭 ヘッダーの追加要素、skip link、ページ固有ルール */
 .skip-link {
   position: absolute;
   left: -9999px;
