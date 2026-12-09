@@ -26,6 +26,8 @@ const NAV = [
   { href: "/rivers", label: "河川" },
   { href: "/forecast", label: "予報くらべ" },
   { href: "/stats", label: "統計" },
+  { href: "/about", label: "このサイトについて" },
+  { href: "/sources", label: "出典" },
 ];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -48,6 +50,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <footer className="site-footer">
           <p>{GENERAL_SOURCE_CREDIT}</p>
           <p>地図: 国土地理院 / 天気予報: Open-Meteo</p>
+          <p>
+            <Link href="/about">このサイトについて</Link> ／ <Link href="/sources">データ出典</Link>
+          </p>
         </footer>
         <SwRegister />
       </body>

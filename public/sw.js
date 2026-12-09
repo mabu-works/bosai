@@ -3,7 +3,7 @@
    app never inherits the previous implementation's cached shell
    (recorded in DESIGN.md). Navigations are network-first with a cache
    fallback; hashed static assets are cache-first. */
-const CACHE_NAME = "bosai-app-v4";
+const CACHE_NAME = "bosai-app-v5";
 const PRECACHE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

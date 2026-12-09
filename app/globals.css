@@ -388,3 +388,21 @@ button[aria-pressed="true"] {
   color: var(--danger);
   font-weight: bold;
 }
+
+/* 🗂️ 種別詳細ページの前後移動と、種別一覧リスト（DESIGN #27） */
+.kind-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 24px 0 8px;
+}
+.kind-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
