@@ -5,7 +5,7 @@
 // （DESIGN.md に記録）。画面遷移はネットワーク優先＋キャッシュへの
 // フォールバック、ハッシュ付き静的資産はキャッシュ優先。
 // ==========================================
-const CACHE_NAME = "bosai-app-v6";
+const CACHE_NAME = "bosai-app-v7";
 const PRECACHE = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

@@ -342,6 +342,65 @@ button[aria-pressed="true"] {
   flex-wrap: wrap;
 }
 
+/* 🔢 地震詳細の指標カードと震度別ストリップ（判断記録 #29）。
+   どちらも静的要素で、アニメーションは持たない */
+.quake-indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.qi-card {
+  flex: 1 1 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px 12px;
+}
+
+.qi-label {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.qi-value {
+  font-size: 38px;
+  font-weight: bold;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.scale-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 16px;
+}
+
+.scale-cell {
+  flex: 1 1 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.scale-cell-label {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.scale-cell-count {
+  font-size: 24px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+
 .quake-list {
   list-style: none;
   padding: 0;

@@ -38,7 +38,9 @@ import {
   tempRangeLabel,
 } from "./lib/forecast-compare.js";
 import { loadAndResolveQuakePoints } from "./lib/map-data.js";
+import { MAP_SCALE_COLORS, mapScaleColor } from "./lib/map-geo.js";
 import { buildIntensityMarkerCanvas, buildIntensityReportCanvas } from "./lib/map-render.js";
+import { intensityBandCounts } from "./lib/quake-summary.js";
 import { riverRowsOf } from "./lib/master.js";
 import {
   aggregateQuakeStats,
@@ -177,15 +179,55 @@ export function renderQuakeDetail(root, quakeId) {
       .sort((a, b) => b.scale - a.scale);
     const stationRows = record.points.filter((p) => !p.isArea).sort((a, b) => b.scale - a.scale);
 
+    // 🔢 指標カード（判断記録 #29）: 最大震度・マグニチュード・
+    // 震源の深さを大きな数字で出す。最大震度のカード地は地図と
+    // 同じ震度色（lib/map-geo.js の色表）で塗り、震度4のときだけ
+    // 地図マーカーと同じ規則で文字を暗くする。値が無い項目は
+    // 「―」とし、数値を合成しない
+    const scaleCardStyle =
+      record.maxScale >= 0
+        ? ` style="background-color:${mapScaleColor(record.maxScale)};color:${record.maxScale === 40 ? "#212121" : "#ffffff"}"`
+        : "";
+    const cardsHtml = `<div class="quake-indicators">
+      <div class="qi-card"${scaleCardStyle}>
+        <span class="qi-label">最大震度</span>
+        <span class="qi-value">${esc(record.maxScale >= 0 ? scaleLabel(record.maxScale) : "―")}</span>
+      </div>
+      <div class="qi-card">
+        <span class="qi-label">マグニチュード</span>
+        <span class="qi-value">${esc(record.magnitude !== null ? String(record.magnitude) : "―")}</span>
+      </div>
+      <div class="qi-card">
+        <span class="qi-label">震源の深さ</span>
+        <span class="qi-value">${esc(record.depthKm !== null ? depthLabel(record.depthKm) : "―")}</span>
+      </div>
+    </div>`;
+
     let html = `<div>
       <h1>${esc(fmtDateTime(record.time))}ごろ ${esc(record.hypocenter)}の地震</h1>
       <p class="quake-summary">${showScaleBadge(record.maxScale) ? `${scaleBadge(record.maxScale, "lg")} ` : ""}${esc(maxScaleText(record.maxScale))} ／ ${esc(record.magnitude !== null ? `M${record.magnitude}` : "M―")} ／ 深さ${esc(depthLabel(record.depthKm))}</p>
+      ${cardsHtml}
       <p class="muted">発表 ${esc(fmtDateTime(record.issueTime))} ／ ${esc(quakeKindLabel(record))}${record.foreign && coordLabel(record.lat, record.lon) ? ` ／ ${esc(coordLabel(record.lat, record.lon))}` : ""}</p>
       <p class="muted">${esc(tsunamiKindLabel(record.tsunamiKind, record.foreign))}</p>
       <p class="muted">${esc(quakeAttributionLine(record))}</p>`;
     if (record.tsunamiText) html += `<p>${esc(record.tsunamiText)}</p>`;
     html += `<div><div data-canvas-slot="report"></div></div>`;
     html += `<div><div data-canvas-slot="marker"></div></div>`;
+
+    // 📊 震度別の区域数ストリップ（判断記録 #29）: 地域の点が
+    // あるイベントだけ、地図の下に震度色のセルで出す。区域数が
+    // 導けないイベントでは帯自体を出さない
+    const bands = intensityBandCounts(record.points);
+    if (bands) {
+      const cells = bands
+        .map(
+          (b) =>
+            `<div class="scale-cell" style="background-color:${MAP_SCALE_COLORS[b.scale]};color:${b.scale === 40 ? "#212121" : "#ffffff"}"><span class="scale-cell-label">震度${esc(b.label)}</span><span class="scale-cell-count">${esc(b.count)}</span></div>`,
+        )
+        .join("");
+      html += `<h2>震度別の区域数</h2>
+        <div class="scale-strip">${cells}</div>`;
+    }
 
     if (record.lg) {
       html += `<h2>長周期地震動（最大${esc(record.lg.maxLgInt)}）</h2>
